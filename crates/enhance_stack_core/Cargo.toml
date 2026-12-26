@@ -1,0 +1,15 @@
+[package]
+name = "enhance-stack-core"
+version = "0.1.0"
+edition = "2021"
+description = "Standalone Rust core for Pixel Refine enhance_stack with Taichi 1.8.0 C-API dynamic loading and CPU parity fallback"
+
+[lib]
+name = "enhance_stack_core"
+path = "src/lib.rs"
+
+[dependencies]
+libloading = "0.8"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

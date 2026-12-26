@@ -1,0 +1,7 @@
+# Android 15/16/17 16 KB ELF page alignment for arm64-v8a binaries.
+# Windows host configuration is intentionally left untouched.
+[target.aarch64-linux-android]
+rustflags = [
+    "-C", "link-arg=-Wl,-z,max-page-size=16384",
+    "-C", "link-arg=-Wl,-z,common-page-size=16384",
+]

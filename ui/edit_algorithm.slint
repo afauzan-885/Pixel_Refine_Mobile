@@ -1,0 +1,449 @@
+import { CustomDropdown, DropdownOption, MobileActionButton, OverlayPanel } from "components.slint";
+
+component RangeStepper inherits Rectangle {
+    in-out property <int> value: 1;
+    in property <int> min-value: 1;
+    in property <int> max-value: 1;
+    callback value-changed(int);
+
+    height: 38px;
+    border-radius: 10px;
+    border-width: 1.4px;
+    border-color: #111111;
+    background: #FFFFFF;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 4px;
+        spacing: 4px;
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.value;
+            font-size: 13.5px;
+            font-weight: 700;
+            color: #111111;
+            vertical-alignment: center;
+        }
+
+        // Up button (matching app mint/green palette)
+        Rectangle {
+            width: 28px;
+            height: 28px;
+            y: 5px;
+            border-radius: 7px;
+            background: up-ta.pressed ? #54D96B : #B8FF8F;
+            border-width: 1.2px;
+            border-color: #111111;
+
+            Path {
+                width: 10px;
+                height: 10px;
+                x: 9px;
+                y: 9px;
+                viewbox-x: 0;
+                viewbox-y: 0;
+                viewbox-width: 12;
+                viewbox-height: 12;
+                commands: "M 6 2 L 10.5 10 L 1.5 10 Z";
+                stroke: #111111;
+                stroke-width: 1.5px;
+                fill: transparent;
+            }
+
+            up-ta := TouchArea {
+                enabled: root.value < root.max-value;
+                mouse-cursor: pointer;
+                clicked => {
+                    if (root.value < root.max-value) {
+                        root.value-changed(root.value + 1);
+                    }
+                }
+            }
+        }
+
+        // Down button (matching app cyan palette)
+        Rectangle {
+            width: 28px;
+            height: 28px;
+            y: 5px;
+            border-radius: 7px;
+            background: dn-ta.pressed ? #9FE9ED : #C9F3F8;
+            border-width: 1.2px;
+            border-color: #111111;
+
+            Path {
+                width: 10px;
+                height: 10px;
+                x: 9px;
+                y: 9px;
+                viewbox-x: 0;
+                viewbox-y: 0;
+                viewbox-width: 12;
+                viewbox-height: 12;
+                commands: "M 1.5 2 L 10.5 2 L 6 10 Z";
+                stroke: #111111;
+                stroke-width: 1.5px;
+                fill: transparent;
+            }
+
+            dn-ta := TouchArea {
+                enabled: root.value > root.min-value;
+                mouse-cursor: pointer;
+                clicked => {
+                    if (root.value > root.min-value) {
+                        root.value-changed(root.value - 1);
+                    }
+                }
+            }
+        }
+    }
+}
+
+component AlgoCategoryRow inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> checked: false;
+    in property <string> selected-value: "Unchanged";
+    callback toggle-checked();
+    callback selector-clicked();
+
+    height: 40px;
+    background: transparent;
+
+    HorizontalLayout {
+        spacing: 10px;
+
+        // Shared green checkbox toggle + label (matches QueueCard & ProjectCardItem)
+        HorizontalLayout {
+            width: 146px;
+            spacing: 8px;
+
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 20px;
+                    height: 20px;
+                    border-radius: 6px;
+                    border-width: 1.4px;
+                    border-color: #111111;
+                    background: root.checked ? #74F286 : #FFFFFF;
+
+                    if root.checked: Path {
+                        width: 100%;
+                        height: 100%;
+                        viewbox-x: 0;
+                        viewbox-y: 0;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: "M 5 12.5 L 10 17.5 L 19 6.5";
+                        stroke: #111111;
+                        stroke-width: 2.8px;
+                        fill: transparent;
+                    }
+
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.toggle-checked(); }
+                    }
+                }
+            }
+
+            Text {
+                text: root.label;
+                font-size: 12.5px;
+                font-weight: 700;
+                color: #111111;
+                vertical-alignment: center;
+            }
+        }
+
+        // Dropdown field matching ExportScreen input/select style
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 38px;
+            border-radius: 10px;
+            background: sel-ta.pressed ? #C9F3F8 : (root.checked ? #F8FFF4 : #FFFFFF);
+            border-width: 1.4px;
+            border-color: root.checked ? #111111 : #C8D2D4;
+
+            Text {
+                x: 10px;
+                width: parent.width - 28px;
+                height: parent.height;
+                text: root.selected-value;
+                font-size: 12.5px;
+                font-weight: root.selected-value == "Unchanged" ? 500 : 700;
+                color: root.selected-value == "Unchanged" ? #4A5557 : #111111;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Text {
+                x: parent.width - 18px;
+                width: 12px;
+                height: parent.height;
+                text: "v";
+                font-size: 10px;
+                font-weight: 700;
+                color: #111111;
+                vertical-alignment: center;
+                horizontal-alignment: center;
+            }
+
+            sel-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.selector-clicked(); }
+            }
+        }
+    }
+}
+
+// Reusable Bulk Edit Algorithm content block (can be dropped into OverlayPanel or any other page).
+export component BulkEditAlgorithmContent inherits Rectangle {
+    in property <int> max-batch-index: 1;
+    in-out property <int> from-index: 1;
+    in-out property <int> to-index: 1;
+    in-out property <bool> alignment-enabled: false;
+    in-out property <string> alignment-value: "Unchanged";
+    in-out property <bool> sr-enabled: false;
+    in-out property <string> sr-value: "Unchanged";
+    in-out property <bool> denoising-enabled: false;
+    in-out property <string> denoising-value: "Unchanged";
+    in-out property <int> open-picker: 0;
+
+    callback apply-clicked();
+    callback cancel-clicked();
+
+    background: transparent;
+
+    VerticalLayout {
+        spacing: 12px;
+
+        // From / To range steppers
+        HorizontalLayout {
+            spacing: 10px;
+
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: 6px;
+                Text {
+                    text: "From:";
+                    font-size: 12.5px;
+                    font-weight: 700;
+                    color: #111111;
+                    vertical-alignment: center;
+                }
+                RangeStepper {
+                    horizontal-stretch: 1;
+                    value: root.from-index;
+                    min-value: 1;
+                    max-value: Math.max(1, root.to-index);
+                    value-changed(v) => { root.from-index = v; }
+                }
+            }
+
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: 6px;
+                Text {
+                    text: "To:";
+                    font-size: 12.5px;
+                    font-weight: 700;
+                    color: #111111;
+                    vertical-alignment: center;
+                }
+                RangeStepper {
+                    horizontal-stretch: 1;
+                    value: root.to-index;
+                    min-value: root.from-index;
+                    max-value: Math.max(1, root.max-batch-index);
+                    value-changed(v) => { root.to-index = v; }
+                }
+            }
+        }
+
+        // Category rows wrapped in subtle cyan-tinted container matching EXPORT QUEUE
+        Rectangle {
+            border-radius: 10px;
+            background: #EFFBFC;
+            border-width: 1.2px;
+            border-color: #9FE9ED;
+
+            VerticalLayout {
+                padding: 8px;
+                spacing: 6px;
+
+                AlgoCategoryRow {
+                    label: "Alignment:";
+                    checked: root.alignment-enabled;
+                    selected-value: root.alignment-value;
+                    toggle-checked => { root.alignment-enabled = !root.alignment-enabled; }
+                    selector-clicked => { root.open-picker = root.open-picker == 1 ? 0 : 1; }
+                }
+
+                AlgoCategoryRow {
+                    label: "Super Resolution:";
+                    checked: root.sr-enabled;
+                    selected-value: root.sr-value;
+                    toggle-checked => { root.sr-enabled = !root.sr-enabled; }
+                    selector-clicked => { root.open-picker = root.open-picker == 2 ? 0 : 2; }
+                }
+
+                AlgoCategoryRow {
+                    label: "Denoising:";
+                    checked: root.denoising-enabled;
+                    selected-value: root.denoising-value;
+                    toggle-checked => { root.denoising-enabled = !root.denoising-enabled; }
+                    selector-clicked => { root.open-picker = root.open-picker == 3 ? 0 : 3; }
+                }
+            }
+        }
+
+        // Matching mobile action buttons (Cancel outlined, Apply bright green)
+        HorizontalLayout {
+            spacing: 8px;
+
+            MobileActionButton {
+                width: 96px;
+                label: "Cancel";
+                bg: #FFFFFF;
+                bg-pressed: #ECEFEF;
+                clicked => {
+                    root.open-picker = 0;
+                    root.cancel-clicked();
+                }
+            }
+
+            MobileActionButton {
+                horizontal-stretch: 1;
+                label: "Apply";
+                bg: #65E87B;
+                bg-pressed: #4ED465;
+                font-weight: 800;
+                clicked => {
+                    root.open-picker = 0;
+                    root.apply-clicked();
+                }
+            }
+        }
+    }
+}
+
+// Reusable `edit_algorithm` overlay panel built on top of `OverlayPanel`.
+// Content can be swapped cleanly by composing `OverlayPanel` with any child view.
+export component EditAlgorithmPanel inherits Rectangle {
+    in property <bool> open: false;
+    in property <string> panel-title: "EDIT ALGORITHM";
+    in property <int> max-batch-index: 1;
+    in-out property <int> from-index: 1;
+    in-out property <int> to-index: 1;
+    in-out property <bool> alignment-enabled: false;
+    in-out property <string> alignment-value: "Unchanged";
+    in-out property <bool> sr-enabled: false;
+    in-out property <string> sr-value: "Unchanged";
+    in-out property <bool> denoising-enabled: false;
+    in-out property <string> denoising-value: "Unchanged";
+
+    // 0 = none, 1 = alignment, 2 = super resolution, 3 = denoising
+    in-out property <int> open-picker: 0;
+
+    in property <[DropdownOption]> alignment-options: [
+        { id: "Unchanged", label: "Unchanged", enabled: true, selected: false },
+        { id: "No Alignment", label: "No Alignment", enabled: true, selected: false },
+        { id: "Lucas Kanade", label: "Lucas Kanade", enabled: true, selected: false },
+        { id: "AKAZE", label: "AKAZE", enabled: true, selected: false },
+        { id: "Farneback", label: "Farneback", enabled: true, selected: false },
+    ];
+    in property <[DropdownOption]> sr-options: [
+        { id: "Unchanged", label: "Unchanged", enabled: true, selected: false },
+        { id: "Niskala", label: "Niskala", enabled: true, selected: false },
+        { id: "Spatial Fusion", label: "Spatial Fusion", enabled: true, selected: false },
+    ];
+    in property <[DropdownOption]> denoising-options: [
+        { id: "Unchanged", label: "Unchanged", enabled: true, selected: false },
+        { id: "Average", label: "Average", enabled: true, selected: false },
+        { id: "FusionNet", label: "FusionNet", enabled: true, selected: false },
+        { id: "Similarity", label: "Similarity", enabled: true, selected: false },
+    ];
+
+    callback apply-clicked();
+    callback cancel-clicked();
+
+    visible: root.open;
+    x: 0px;
+    y: 0px;
+    background: transparent;
+
+    OverlayPanel {
+        width: parent.width;
+        height: parent.height;
+        open: root.open;
+        title: root.panel-title;
+        card-height: 326px;
+        dismissed => {
+            if (root.open-picker != 0) {
+                root.open-picker = 0;
+            } else {
+                root.cancel-clicked();
+            }
+        }
+
+        BulkEditAlgorithmContent {
+            max-batch-index: root.max-batch-index;
+            from-index <=> root.from-index;
+            to-index <=> root.to-index;
+            alignment-enabled <=> root.alignment-enabled;
+            alignment-value <=> root.alignment-value;
+            sr-enabled <=> root.sr-enabled;
+            sr-value <=> root.sr-value;
+            denoising-enabled <=> root.denoising-enabled;
+            denoising-value <=> root.denoising-value;
+            open-picker <=> root.open-picker;
+            apply-clicked => { root.apply-clicked(); }
+            cancel-clicked => { root.cancel-clicked(); }
+        }
+    }
+
+    // Floating dropdown pickers anchored to the selected row
+    CustomDropdown {
+        x: 168px;
+        y: 374px;
+        width: parent.width - 196px;
+        title: "Select Alignment";
+        options: root.alignment-options;
+        open: root.open-picker == 1;
+        option-selected(id) => {
+            root.alignment-value = id;
+            root.alignment-enabled = id != "Unchanged";
+        }
+        dismissed => { root.open-picker = 0; }
+    }
+
+    CustomDropdown {
+        x: 168px;
+        y: 420px;
+        width: parent.width - 196px;
+        title: "Select Super Resolution";
+        options: root.sr-options;
+        open: root.open-picker == 2;
+        option-selected(id) => {
+            root.sr-value = id;
+            root.sr-enabled = id != "Unchanged";
+        }
+        dismissed => { root.open-picker = 0; }
+    }
+
+    CustomDropdown {
+        x: 168px;
+        y: 466px;
+        width: parent.width - 196px;
+        title: "Select Denoising";
+        options: root.denoising-options;
+        open: root.open-picker == 3;
+        option-selected(id) => {
+            root.denoising-value = id;
+            root.denoising-enabled = id != "Unchanged";
+        }
+        dismissed => { root.open-picker = 0; }
+    }
+}

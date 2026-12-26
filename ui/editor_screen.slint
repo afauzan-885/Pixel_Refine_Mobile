@@ -1,0 +1,668 @@
+import { TopBar, CustomDropdown, DropdownOption } from "components.slint";
+
+export struct EditorBatchCard {
+    id: int,
+    name: string,
+    algo-badge: string,
+    selected: bool,
+    active: bool,
+}
+
+component ViewerPill inherits Rectangle {
+    in property <string> label;
+    in property <bool> interactive: false;
+    callback clicked();
+
+    width: Math.max(72px, pill-lbl.preferred-width + 24px);
+    height: 30px;
+    border-radius: 6px;
+    background: root.interactive && pill-touch.pressed ? #26CEB6
+        : (root.interactive && pill-touch.has-hover ? #4CECD4 : #33E6CC);
+
+    pill-lbl := Text {
+        text: root.label;
+        color: #0B3A36;
+        font-size: 12px;
+        font-weight: 700;
+        width: parent.width;
+        height: parent.height;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+
+    pill-touch := TouchArea {
+        enabled: root.interactive;
+        mouse-cursor: root.interactive ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+component BottomNavItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    in property <string> glyph: "";
+    callback clicked();
+
+    min-width: 56px;
+    background: transparent;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+
+        HorizontalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: 34px;
+                height: 24px;
+                border-radius: 12px;
+                background: root.active ? #8CE0EC : transparent;
+
+                Text {
+                    text: root.glyph;
+                    color: root.active ? #083B44 : #2D5A62;
+                    font-size: 14px;
+                    font-weight: root.active ? 700 : 500;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        Text {
+            text: root.label;
+            color: root.active ? #083B44 : #2D5A62;
+            font-size: 11px;
+            font-weight: root.active ? 700 : 500;
+            horizontal-alignment: center;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component EditorScreen inherits Rectangle {
+    in property <[EditorBatchCard]> batch-cards: [];
+    in property <image> preview-image;
+    in property <string> filename: "IMG_001";
+    in property <bool> has-images: false;
+    in property <string> image-count-label: "0 Images";
+    in property <string> denoising-label: "Average";
+    in property <string> alignment-label: "No Alignment";
+    in property <string> status-text: "Ready";
+    in property <int> progress-percent: 0;
+    in-out property <int> active-bottom-tab: 0;
+
+    // Custom dropdown models & open state (0 = closed, 1 = images, 2 = denoising, 3 = alignment)
+    in-out property <int> open-dropdown: 0;
+    in property <[DropdownOption]> image-options: [];
+    in property <[DropdownOption]> denoising-options: [];
+    in property <[DropdownOption]> alignment-options: [];
+
+    callback back-clicked();
+    callback export-clicked();
+    callback new-project-clicked();
+    callback batch-clicked(int);
+    callback toggle-batch-select(int);
+    callback viewer-clicked();
+    callback denoising-selected(string);
+    callback alignment-selected(string);
+    callback reference-image-selected(string);
+    callback add-images-clicked();
+    callback bottom-tab-clicked(int);
+    callback start-clicked();
+
+    background: #FFFFFF;
+
+    VerticalLayout {
+        width: 100%;
+        height: 100%;
+        spacing: 0px;
+
+        // Shared canonical Top Bar (exact same Back & Export icons as ProjectHubScreen!)
+        TopBar {
+            back-clicked => { root.back-clicked(); }
+            export-clicked => { root.export-clicked(); }
+        }
+
+        // Horizontal Batch Strip
+        Rectangle {
+            height: 112px;
+            background: #F4F4F4;
+
+            Flickable {
+                width: 100%;
+                height: 100%;
+                content-width: strip-layout.preferred-width;
+                content-height: self.height;
+
+                strip-layout := HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 10px;
+                    alignment: start;
+
+                    // New Project card with peach '+'
+                    Rectangle {
+                        width: 82px;
+                        height: 92px;
+                        border-radius: 12px;
+                        background: new-touch.pressed ? #FDE7D9 : #FFFFFF;
+                        border-width: 1px;
+                        border-color: #E2E2E2;
+
+                        VerticalLayout {
+                            padding: 6px;
+                            spacing: 4px;
+                            alignment: center;
+
+                            HorizontalLayout {
+                                alignment: center;
+
+                                Rectangle {
+                                    width: 48px;
+                                    height: 42px;
+                                    border-radius: 8px;
+                                    background: #FDE6DA;
+                                    border-width: 2px;
+                                    border-color: #C77474;
+
+                                    // Horizontal bar of '+'
+                                    Rectangle {
+                                        width: 22px;
+                                        height: 3.5px;
+                                        border-radius: 1.75px;
+                                        background: #C77474;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                    }
+
+                                    // Vertical bar of '+'
+                                    Rectangle {
+                                        width: 3.5px;
+                                        height: 22px;
+                                        border-radius: 1.75px;
+                                        background: #C77474;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                    }
+                                }
+                            }
+
+                            Text {
+                                text: "New Project";
+                                color: #303436;
+                                font-size: 10px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        new-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.new-project-clicked(); }
+                        }
+                    }
+
+                    // Batch cards — active batch highlighted, others gently dimmed
+                    for card in root.batch-cards: Rectangle {
+                        width: 88px;
+                        height: 92px;
+                        border-radius: 10px;
+                        background: card.active ? #F0FFF5 : #FFFFFF;
+                        border-width: card.active ? 2.2px : 1.5px;
+                        border-color: card.active ? #2ECC71 : #111111;
+                        opacity: card.active ? 1.0 : 0.55;
+                        clip: true;
+
+                        // Main card click area
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.batch-clicked(card.id); }
+                        }
+
+                        // Green algo badge flush top-right (no checkbox in workspace!)
+                        Rectangle {
+                            x: parent.width - self.width;
+                            y: 0px;
+                            width: strip-badge.preferred-width + 10px;
+                            height: 20px;
+                            border-radius: 5px;
+                            background: #B8FF8F;
+
+                            strip-badge := Text {
+                                text: card.algo-badge;
+                                color: #17330A;
+                                font-size: 9px;
+                                font-weight: 600;
+                                width: parent.width;
+                                height: parent.height;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        // Center icon placeholder
+                        Rectangle {
+                            width: 36px;
+                            height: 30px;
+                            x: (parent.width - self.width) / 2;
+                            y: 34px;
+                            border-radius: 6px;
+                            background: #DCEFEA;
+                            border-width: 1px;
+                            border-color: #B4DAD1;
+
+                            // Minimal mountain/sun icon representation
+                            Rectangle {
+                                width: 8px;
+                                height: 8px;
+                                border-radius: 4px;
+                                x: 6px;
+                                y: 5px;
+                                background: #64B8A8;
+                            }
+
+                            Rectangle {
+                                width: 22px;
+                                height: 10px;
+                                border-radius: 3px;
+                                x: 7px;
+                                y: 16px;
+                                background: #48A896;
+                            }
+                        }
+
+                        // Bottom label
+                        Text {
+                            x: 4px;
+                            y: parent.height - 20px;
+                            width: parent.width - 8px;
+                            text: card.name;
+                            color: #202628;
+                            font-size: 11px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Main Viewer / Display Panel
+        Rectangle {
+            vertical-stretch: 1;
+            background: #99FFE6;
+            clip: true;
+
+            // Backdrop tap area BEHIND empty '+' button & pills so clicks never get swallowed!
+            TouchArea {
+                clicked => {
+                    root.open-dropdown = 0;
+                    root.viewer-clicked();
+                }
+            }
+
+            // Empty batch state — matches Pixel-Refine desktop message + Android gallery '+' button
+            if !root.has-images: Rectangle {
+                width: parent.width - 48px;
+                height: 200px;
+                x: 24px;
+                y: (parent.height - self.height) / 2;
+                background: transparent;
+
+                VerticalLayout {
+                    spacing: 14px;
+                    alignment: center;
+
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 84px;
+                            height: 84px;
+                            border-radius: 20px;
+                            background: empty-add-ta.pressed ? #F2D3C6 : #FDE6DA;
+                            border-width: 2.5px;
+                            border-color: #C77474;
+
+                            Rectangle {
+                                x: (parent.width - 34px) / 2;
+                                y: (parent.height - 5px) / 2;
+                                width: 34px;
+                                height: 5px;
+                                border-radius: 2.5px;
+                                background: #C77474;
+                            }
+                            Rectangle {
+                                x: (parent.width - 5px) / 2;
+                                y: (parent.height - 34px) / 2;
+                                width: 5px;
+                                height: 34px;
+                                border-radius: 2.5px;
+                                background: #C77474;
+                            }
+
+                            empty-add-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.add-images-clicked(); }
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "Tidak ada gambar yang ditampilkan";
+                        color: #0B3A36;
+                        font-size: 14px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    Text {
+                        text: "Ketuk + untuk memilih gambar dari galeri";
+                        color: #165B54;
+                        font-size: 11.5px;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            // Optional centered preview image when batch has images
+            if root.has-images && root.preview-image.width > 0: Image {
+                width: 100%;
+                height: 100%;
+                source: root.preview-image;
+                image-fit: contain;
+            }
+
+            // Placeholder emblem when batch has images but no decoded preview yet
+            if root.has-images && root.preview-image.width == 0: Rectangle {
+                width: 110px;
+                height: 84px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: 14px;
+                background: #7DF2D6;
+                border-width: 2px;
+                border-color: #54DCBE;
+
+                Text {
+                    text: "Preview";
+                    color: #0E5449;
+                    font-size: 14px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // Top-left: active reference image filename + '+' Add Images button right beside it
+            if root.has-images: HorizontalLayout {
+                x: 12px;
+                y: 12px;
+                spacing: 6px;
+                alignment: start;
+
+                ViewerPill {
+                    label: root.filename;
+                    interactive: false;
+                }
+
+                Rectangle {
+                    width: 34px;
+                    height: 30px;
+                    border-radius: 6px;
+                    background: add-pill-ta.pressed ? #26CEB6 : #33E6CC;
+
+                    Rectangle {
+                        x: (parent.width - 14px) / 2;
+                        y: (parent.height - 2.5px) / 2;
+                        width: 14px;
+                        height: 2.5px;
+                        border-radius: 1.25px;
+                        background: #0B3A36;
+                    }
+                    Rectangle {
+                        x: (parent.width - 2.5px) / 2;
+                        y: (parent.height - 14px) / 2;
+                        width: 2.5px;
+                        height: 14px;
+                        border-radius: 1.25px;
+                        background: #0B3A36;
+                    }
+
+                    add-pill-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.add-images-clicked(); }
+                    }
+                }
+            }
+
+            // Top-right cyan pill: image count dropdown (select reference image!)
+            if root.has-images: ViewerPill {
+                x: parent.width - self.width - 12px;
+                y: 12px;
+                label: root.image-count-label + " v";
+                interactive: true;
+                clicked => {
+                    root.open-dropdown = root.open-dropdown == 1 ? 0 : 1;
+                }
+            }
+
+            // Bottom-left cyan pill: denoising algorithm dropdown
+            ViewerPill {
+                x: 12px;
+                y: parent.height - self.height - 12px;
+                label: root.denoising-label + " v";
+                interactive: true;
+                clicked => {
+                    root.open-dropdown = root.open-dropdown == 2 ? 0 : 2;
+                }
+            }
+
+            // Bottom-right cyan pill: alignment algorithm dropdown
+            ViewerPill {
+                x: parent.width - self.width - 12px;
+                y: parent.height - self.height - 12px;
+                label: root.alignment-label + " v";
+                interactive: true;
+                clicked => {
+                    root.open-dropdown = root.open-dropdown == 3 ? 0 : 3;
+                }
+            }
+
+            // Floating custom dropdowns (7 visible rows max, scrollable)
+            CustomDropdown {
+                x: parent.width - self.width - 12px;
+                y: 48px;
+                width: 190px;
+                title: "Select Reference Image";
+                max-visible-items: 7;
+                options: root.image-options;
+                open: root.open-dropdown == 1;
+                option-selected(id) => { root.reference-image-selected(id); }
+                dismissed => { root.open-dropdown = 0; }
+            }
+
+            CustomDropdown {
+                x: 12px;
+                y: Math.max(12px, parent.height - self.height - 48px);
+                width: 185px;
+                title: "Denoising Algorithm";
+                options: root.denoising-options;
+                open: root.open-dropdown == 2;
+                option-selected(id) => { root.denoising-selected(id); }
+                dismissed => { root.open-dropdown = 0; }
+            }
+
+            CustomDropdown {
+                x: parent.width - self.width - 12px;
+                y: Math.max(12px, parent.height - self.height - 48px);
+                width: 185px;
+                title: "Alignment Method";
+                options: root.alignment-options;
+                open: root.open-dropdown == 3;
+                option-selected(id) => { root.alignment-selected(id); }
+                dismissed => { root.open-dropdown = 0; }
+            }
+        }
+
+        // Process Status Pill Bar Area (constrained strictly left of START FAB like Gambar 4)
+        Rectangle {
+            height: 50px;
+            background: #FFFFFF;
+
+            Rectangle {
+                x: 0px;
+                y: 8px;
+                width: parent.width - 122px;
+                height: 36px;
+                border-top-right-radius: 18px;
+                border-bottom-right-radius: 18px;
+                background: #DDDDDD;
+
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 14px;
+                    spacing: 8px;
+                    alignment: space-between;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        horizontal-stretch: 1;
+
+                        // White circle info icon "i"
+                        VerticalLayout {
+                            alignment: center;
+
+                            Rectangle {
+                                width: 24px;
+                                height: 24px;
+                                border-radius: 12px;
+                                background: #FFFFFF;
+
+                                Text {
+                                    text: "i";
+                                    color: #222222;
+                                    font-size: 13px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        Text {
+                            text: root.status-text;
+                            color: #1A1A1A;
+                            font-size: 12.5px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+
+                    Text {
+                        text: root.progress-percent + "%";
+                        color: #1A1A1A;
+                        font-size: 12.5px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // Bottom Navigation Bar: MF-Denoise | MF-Super Resolution | HDR
+        Rectangle {
+            height: 62px;
+            background: #C2F0F5;
+            border-width: 1px;
+            border-color: #8FD4DC;
+
+            HorizontalLayout {
+                padding-right: 112px;
+                spacing: 0px;
+
+                BottomNavItem {
+                    horizontal-stretch: 1;
+                    label: "MF-Denoise";
+                    glyph: "D";
+                    active: root.active-bottom-tab == 0;
+                    clicked => {
+                        root.active-bottom-tab = 0;
+                        root.bottom-tab-clicked(0);
+                    }
+                }
+
+                Rectangle {
+                    width: 1.5px;
+                    background: #6F7B7E;
+                }
+
+                BottomNavItem {
+                    horizontal-stretch: 1;
+                    label: "MF-SR";
+                    glyph: "SR";
+                    active: root.active-bottom-tab == 1;
+                    clicked => {
+                        root.active-bottom-tab = 1;
+                        root.bottom-tab-clicked(1);
+                    }
+                }
+
+                Rectangle {
+                    width: 1.5px;
+                    background: #6F7B7E;
+                }
+
+                BottomNavItem {
+                    horizontal-stretch: 1;
+                    label: "HDR";
+                    glyph: "H";
+                    active: root.active-bottom-tab == 2;
+                    clicked => {
+                        root.active-bottom-tab = 2;
+                        root.bottom-tab-clicked(2);
+                    }
+                }
+            }
+        }
+    }
+
+    // Floating circular green START button overlapping bottom-right corner
+    Rectangle {
+        width: 96px;
+        height: 96px;
+        border-radius: 48px;
+        x: parent.width - self.width - 12px;
+        y: parent.height - self.height - 8px;
+        background: start-touch.pressed ? #4AD968 : (start-touch.has-hover ? #78F791 : #64F27F);
+        drop-shadow-blur: 10px;
+        drop-shadow-offset-y: 3px;
+        drop-shadow-color: #00000033;
+
+        Text {
+            text: "START";
+            color: #083313;
+            font-size: 18px;
+            font-weight: 800;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        start-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.start-clicked(); }
+        }
+    }
+}

@@ -1,0 +1,176 @@
+import { LoadingScreen } from "loading_screen.slint";
+import { ProjectHubScreen, MobileProjectCard } from "project_hub.slint";
+import { EditorScreen, EditorBatchCard } from "editor_screen.slint";
+import { ExportScreen, ExportQueueItem } from "export_screen.slint";
+import { DropdownOption } from "components.slint";
+
+export { MobileProjectCard, EditorBatchCard, ExportQueueItem, DropdownOption }
+
+export component PixelRefineMobileApp inherits Window {
+    title: "Pixel Refine Mobile";
+    preferred-width: 390px;
+    preferred-height: 844px;
+    min-width: 360px;
+    min-height: 700px;
+    background: #FFFFFF;
+
+    // 0 = LoadingScreen, 1 = ProjectHubScreen, 2 = EditorScreen, 3 = ExportScreen
+    in-out property <int> active-screen: 0;
+
+    // Loading screen props
+    in-out property <float> loading-progress: 0.75;
+    in-out property <string> loading-label: "Loading";
+
+    // Project Hub props
+    in-out property <bool> hub-is-empty: true;
+    in-out property <int> hub-selected-count: 0;
+    in-out property <[MobileProjectCard]> recent-projects: [];
+    in-out property <[MobileProjectCard]> other-projects: [];
+
+    // Editor screen props
+    in-out property <[EditorBatchCard]> editor-batches: [];
+    in-out property <image> preview-image;
+    in-out property <bool> editor-has-images: false;
+    in-out property <string> active-filename: "IMG_001";
+    in-out property <string> image-count-label: "19 Images";
+    in-out property <string> denoising-label: "Average";
+    in-out property <string> alignment-label: "No Alignment";
+    in-out property <string> process-status-text: "Ready";
+    in-out property <int> process-progress-percent: 0;
+    in-out property <int> active-bottom-tab: 0;
+    in-out property <int> open-dropdown: 0;
+    in-out property <[DropdownOption]> image-options: [];
+    in-out property <[DropdownOption]> denoising-options: [];
+    in-out property <[DropdownOption]> alignment-options: [];
+
+    // Export Page (Batch Process) props
+    in-out property <string> export-folder-path: "/DCIM/PixelRefine/Export";
+    in-out property <[ExportQueueItem]> export-queue-items: [];
+    in-out property <int> export-selected-count: 0;
+    in-out property <int> export-marked-remove-count: 0;
+    in-out property <bool> export-is-processing: false;
+    in-out property <int> export-progress-percent: 0;
+    in-out property <string> export-status-text: "Ready to process";
+    in-out property <string> export-eta-text: "--:--";
+    in-out property <bool> show-edit-algorithm: false;
+    in-out property <int> edit-from-index: 1;
+    in-out property <int> edit-to-index: 1;
+    in-out property <bool> edit-alignment-enabled: false;
+    in-out property <string> edit-alignment-value: "Unchanged";
+    in-out property <bool> edit-sr-enabled: false;
+    in-out property <string> edit-sr-value: "Unchanged";
+    in-out property <bool> edit-denoising-enabled: false;
+    in-out property <string> edit-denoising-value: "Unchanged";
+
+    // Callbacks wired to Rust MobileState controller
+    callback new-project-clicked();
+    callback open-project-clicked(int);
+    callback toggle-project-select(int);
+    callback delete-selected-clicked();
+    callback clear-selection-clicked();
+    callback add-images-clicked();
+    callback back-clicked();
+    callback export-clicked();
+    callback start-clicked();
+    callback denoising-selected(string);
+    callback alignment-selected(string);
+    callback reference-image-selected(string);
+    callback bottom-tab-clicked(int);
+
+    // Export Page callbacks
+    callback export-close-clicked();
+    callback export-cancel-all-clicked();
+    callback export-remove-marked-clicked();
+    callback export-toggle-mark-remove(int);
+    callback export-select-folder-clicked();
+    callback export-toggle-item(int);
+    callback export-remove-item(int);
+    callback export-edit-algorithm-clicked();
+    callback export-edit-algorithm-applied();
+    callback export-start-process-clicked();
+
+    if root.active-screen == 0: LoadingScreen {
+        width: parent.width;
+        height: parent.height;
+        progress: root.loading-progress;
+        status-label: root.loading-label;
+    }
+
+    if root.active-screen == 1: ProjectHubScreen {
+        width: parent.width;
+        height: parent.height;
+        is-empty: root.hub-is-empty;
+        selected-count: root.hub-selected-count;
+        recent-projects: root.recent-projects;
+        other-projects: root.other-projects;
+        new-project-clicked => { root.new-project-clicked(); }
+        project-clicked(id) => { root.open-project-clicked(id); }
+        toggle-select(id) => { root.toggle-project-select(id); }
+        delete-selected-clicked => { root.delete-selected-clicked(); }
+        clear-selection-clicked => { root.clear-selection-clicked(); }
+        back-clicked => { root.back-clicked(); }
+        export-clicked => { root.export-clicked(); }
+    }
+
+    if root.active-screen == 2: EditorScreen {
+        width: parent.width;
+        height: parent.height;
+        batch-cards: root.editor-batches;
+        preview-image: root.preview-image;
+        has-images: root.editor-has-images;
+        filename: root.active-filename;
+        image-count-label: root.image-count-label;
+        denoising-label: root.denoising-label;
+        alignment-label: root.alignment-label;
+        status-text: root.process-status-text;
+        progress-percent: root.process-progress-percent;
+        active-bottom-tab <=> root.active-bottom-tab;
+        open-dropdown <=> root.open-dropdown;
+        image-options: root.image-options;
+        denoising-options: root.denoising-options;
+        alignment-options: root.alignment-options;
+        new-project-clicked => { root.new-project-clicked(); }
+        batch-clicked(id) => { root.open-project-clicked(id); }
+        toggle-batch-select(id) => { root.toggle-project-select(id); }
+        back-clicked => { root.back-clicked(); }
+        export-clicked => { root.export-clicked(); }
+        start-clicked => { root.start-clicked(); }
+        denoising-selected(id) => { root.denoising-selected(id); }
+        alignment-selected(id) => { root.alignment-selected(id); }
+        reference-image-selected(id) => { root.reference-image-selected(id); }
+        add-images-clicked => { root.add-images-clicked(); }
+        bottom-tab-clicked(idx) => { root.bottom-tab-clicked(idx); }
+    }
+
+    if root.active-screen == 3: ExportScreen {
+        width: parent.width;
+        height: parent.height;
+        folder-path <=> root.export-folder-path;
+        queue-items: root.export-queue-items;
+        selected-count: root.export-selected-count;
+        marked-remove-count: root.export-marked-remove-count;
+        is-processing: root.export-is-processing;
+        overall-progress-percent: root.export-progress-percent;
+        status-text: root.export-status-text;
+        eta-text: root.export-eta-text;
+        show-edit-algorithm <=> root.show-edit-algorithm;
+        edit-from-index <=> root.edit-from-index;
+        edit-to-index <=> root.edit-to-index;
+        edit-alignment-enabled <=> root.edit-alignment-enabled;
+        edit-alignment-value <=> root.edit-alignment-value;
+        edit-sr-enabled <=> root.edit-sr-enabled;
+        edit-sr-value <=> root.edit-sr-value;
+        edit-denoising-enabled <=> root.edit-denoising-enabled;
+        edit-denoising-value <=> root.edit-denoising-value;
+        back-clicked => { root.export-close-clicked(); }
+        cancel-all-clicked => { root.export-cancel-all-clicked(); }
+        remove-marked-clicked => { root.export-remove-marked-clicked(); }
+        toggle-mark-remove(id) => { root.export-toggle-mark-remove(id); }
+        select-folder-clicked => { root.export-select-folder-clicked(); }
+        toggle-item-check(id) => { root.export-toggle-item(id); }
+        remove-item-clicked(id) => { root.export-remove-item(id); }
+        edit-algorithm-clicked => { root.export-edit-algorithm-clicked(); }
+        edit-algorithm-applied => { root.export-edit-algorithm-applied(); }
+        start-process-clicked => { root.export-start-process-clicked(); }
+    }
+}

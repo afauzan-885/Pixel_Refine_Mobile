@@ -1,0 +1,636 @@
+import { BackIcon, CloseIcon, FolderIcon, HourglassIcon, PlayIcon, SectionHeader, SlidersIcon } from "components.slint";
+import { EditAlgorithmPanel } from "edit_algorithm.slint";
+
+export struct ExportQueueItem {
+    id: int,
+    name: string,
+    image-count: int,
+    algorithm-text: string,
+    has-algorithm: bool,
+    status: string, // "Waiting", "Processing", "Done"
+    checked: bool,
+    marked-for-remove: bool,
+}
+
+component QueueCard inherits Rectangle {
+    in property <ExportQueueItem> item;
+    in property <bool> remove-selection-mode: false;
+    callback toggle-check();
+    callback toggle-mark-remove();
+    callback remove-clicked();
+
+    private property <bool> long-press-fired: false;
+
+    height: 62px;
+    background: root.item.marked-for-remove ? #FFF5F5 : #FFFFFF;
+    border-radius: 10px;
+    border-width: root.item.marked-for-remove ? 2px : 1.4px;
+    border-color: root.item.marked-for-remove ? #E74C3C : #111111;
+
+    long-press-timer := Timer {
+        interval: 450ms;
+        running: card-ta.pressed && !root.long-press-fired;
+        triggered => {
+            root.long-press-fired = true;
+            root.toggle-mark-remove();
+        }
+    }
+
+    // Background touch target for long-press (and tap when in remove-selection mode)
+    card-ta := TouchArea {
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.long-press-fired = false;
+            }
+        }
+        clicked => {
+            if (!root.long-press-fired && root.remove-selection-mode) {
+                root.toggle-mark-remove();
+            }
+            root.long-press-fired = false;
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+
+        // Left: Green rounded checkbox
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: 6px;
+                background: root.item.checked ? #74F286 : #FFFFFF;
+                border-width: 1.6px;
+                border-color: #111111;
+
+                if root.item.checked: Path {
+                    width: 100%;
+                    height: 100%;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: "M 5 12.5 L 10 17.5 L 19 6.5";
+                    stroke: #111111;
+                    stroke-width: 2.8px;
+                    fill: transparent;
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.toggle-check(); }
+                }
+            }
+        }
+
+        // Center: Batch name + algorithm subtitle
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.item.name + " (" + root.item.image-count + "...)";
+                font-size: 13.5px;
+                font-weight: 700;
+                color: #111111;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.item.has-algorithm ? root.item.algorithm-text : "Algorithm not selected.";
+                font-size: 10.5px;
+                font-weight: 500;
+                color: root.item.has-algorithm ? #1E8449 : #6B7578;
+                overflow: elide;
+            }
+        }
+
+        // Right: Status pill + remove X button
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: end;
+
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 24px;
+                    width: status-row.preferred-width + 14px;
+                    border-radius: 7px;
+                    background: root.item.status == "Done" ? #D4EFDF
+                              : (root.item.status == "Processing" ? #D6EAF8 : #FDEBD0);
+
+                    status-row := HorizontalLayout {
+                        padding-left: 7px;
+                        padding-right: 7px;
+                        spacing: 4px;
+                        alignment: center;
+
+                        if root.item.status == "Waiting": VerticalLayout {
+                            alignment: center;
+                            HourglassIcon {
+                                icon-color: #B9770E;
+                            }
+                        }
+
+                        Text {
+                            text: root.item.status;
+                            font-size: 10.5px;
+                            font-weight: 600;
+                            color: root.item.status == "Done" ? #1E8449
+                                 : (root.item.status == "Processing" ? #1B4F72 : #B9770E);
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 28px;
+                    height: 28px;
+                    border-radius: 7px;
+                    background: rm-ta.pressed ? #FADBD8 : #FFFFFF;
+                    border-width: 1.3px;
+                    border-color: #E6B0AA;
+
+                    CloseIcon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 12px;
+                        height: 12px;
+                        icon-color: #C0392B;
+                    }
+
+                    rm-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.remove-clicked(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ExportScreen inherits Rectangle {
+    in-out property <string> folder-path: "/DCIM/PixelRefine/Export";
+    in property <[ExportQueueItem]> queue-items: [];
+    in property <int> selected-count: 0;
+    in property <int> marked-remove-count: 0;
+    in property <bool> is-processing: false;
+    in property <int> overall-progress-percent: 0;
+    in property <string> status-text: "Ready to process";
+    in property <string> eta-text: "--:--";
+    in-out property <bool> show-edit-algorithm: false;
+    in-out property <int> edit-from-index: 1;
+    in-out property <int> edit-to-index: 1;
+    in-out property <bool> edit-alignment-enabled: false;
+    in-out property <string> edit-alignment-value: "Unchanged";
+    in-out property <bool> edit-sr-enabled: false;
+    in-out property <string> edit-sr-value: "Unchanged";
+    in-out property <bool> edit-denoising-enabled: false;
+    in-out property <string> edit-denoising-value: "Unchanged";
+
+    callback back-clicked();
+    callback cancel-all-clicked();
+    callback remove-marked-clicked();
+    callback toggle-mark-remove(int);
+    callback select-folder-clicked();
+    callback toggle-item-check(int);
+    callback remove-item-clicked(int);
+    callback edit-algorithm-clicked();
+    callback edit-algorithm-applied();
+    callback start-process-clicked();
+
+    background: #FFFFFF;
+
+    VerticalLayout {
+        spacing: 0px;
+
+        // Top Header: Back | Batch Process | X
+        Rectangle {
+            height: 54px;
+            background: #FFFFFF;
+
+            Rectangle {
+                x: 10px;
+                y: 8px;
+                width: 48px;
+                height: 38px;
+                border-radius: 8px;
+                background: back-ta.pressed ? #EEEEEE : transparent;
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 1px;
+                    HorizontalLayout {
+                        alignment: center;
+                        BackIcon {}
+                    }
+                    Text {
+                        text: "Back";
+                        font-size: 9.5px;
+                        font-weight: 600;
+                        color: #111111;
+                        horizontal-alignment: center;
+                    }
+                }
+
+                back-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.back-clicked(); }
+                }
+            }
+
+            Text {
+                text: "Batch Process";
+                font-size: 16.5px;
+                font-weight: 700;
+                color: #111111;
+                width: parent.width;
+                height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            // Top-right Delete button: shown when 1+ queue cards are long-press selected
+            if root.marked-remove-count > 0: Rectangle {
+                x: parent.width - self.width - 10px;
+                y: 11px;
+                width: rm-bulk-row.preferred-width + 18px;
+                height: 32px;
+                border-radius: 8px;
+                background: rm-bulk-ta.pressed ? #B71C1C : #E74C3C;
+
+                rm-bulk-row := HorizontalLayout {
+                    padding-left: 9px;
+                    padding-right: 9px;
+                    spacing: 5px;
+                    alignment: center;
+
+                    VerticalLayout {
+                        alignment: center;
+                        CloseIcon {
+                            width: 11px;
+                            height: 11px;
+                            icon-color: #FFFFFF;
+                        }
+                    }
+
+                    Text {
+                        text: "Delete (" + root.marked-remove-count + ")";
+                        font-size: 11px;
+                        font-weight: 700;
+                        color: #FFFFFF;
+                        vertical-alignment: center;
+                    }
+                }
+
+                rm-bulk-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.remove-marked-clicked(); }
+                }
+            }
+        }
+
+        // SAVE TO FOLDER section
+        Rectangle {
+            height: 34px;
+            background: transparent;
+            SectionHeader {
+                x: 10px;
+                y: 2px;
+                title: "SAVE TO FOLDER";
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 6px;
+            padding-bottom: 10px;
+            spacing: 8px;
+
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 40px;
+                border-radius: 10px;
+                background: #FFFFFF;
+                border-width: 1.4px;
+                border-color: #C8D2D4;
+
+                TextInput {
+                    x: 12px;
+                    y: 0px;
+                    width: parent.width - 24px;
+                    height: parent.height;
+                    text <=> root.folder-path;
+                    font-size: 12.5px;
+                    color: #4A5557;
+                    vertical-alignment: center;
+                    single-line: true;
+                }
+            }
+
+            Rectangle {
+                width: 92px;
+                height: 40px;
+                border-radius: 10px;
+                background: sel-ta.pressed ? #AEE7EE : #C9F3F8;
+                border-width: 1.4px;
+                border-color: #111111;
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: center;
+
+                    VerticalLayout {
+                        alignment: center;
+                        FolderIcon {}
+                    }
+
+                    Text {
+                        text: "Select";
+                        font-size: 12.5px;
+                        font-weight: 700;
+                        color: #111111;
+                        vertical-alignment: center;
+                    }
+                }
+
+                sel-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.select-folder-clicked(); }
+                }
+            }
+        }
+
+        // EXPORT QUEUE header + N Selected badge
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 12px;
+            padding-bottom: 8px;
+            alignment: space-between;
+
+            SectionHeader {
+                title: "EXPORT QUEUE";
+            }
+
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 24px;
+                    width: sel-badge-lbl.preferred-width + 18px;
+                    border-radius: 7px;
+                    background: #B8FF8F;
+
+                    sel-badge-lbl := Text {
+                        text: root.selected-count + " Selected";
+                        font-size: 11px;
+                        font-weight: 700;
+                        color: #17330A;
+                        width: parent.width;
+                        height: parent.height;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // Scrollable Queue Container (light cyan + crisp blue border)
+        Rectangle {
+            vertical-stretch: 1;
+            background: transparent;
+
+            Rectangle {
+                x: 12px;
+                y: 0px;
+                width: parent.width - 24px;
+                height: parent.height;
+                border-radius: 4px;
+                background: #C9F3F8;
+                border-width: 1.6px;
+                border-color: #1A9BFF;
+                clip: true;
+
+                if root.queue-items.length == 0: Text {
+                    text: "No batches selected for export.";
+                    font-size: 12.5px;
+                    color: #3A5E63;
+                    width: parent.width;
+                    height: parent.height;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                if root.queue-items.length > 0: Flickable {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    content-width: parent.width;
+                    content-height: Math.max(self.height, queue-col.preferred-height);
+
+                    queue-col := VerticalLayout {
+                        padding: 8px;
+                        spacing: 7px;
+                        alignment: start;
+
+                        for q in root.queue-items: QueueCard {
+                            item: q;
+                            remove-selection-mode: root.marked-remove-count > 0;
+                            toggle-check => { root.toggle-item-check(q.id); }
+                            toggle-mark-remove => { root.toggle-mark-remove(q.id); }
+                            remove-clicked => { root.remove-item-clicked(q.id); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Progress + Actions Area
+        VerticalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 10px;
+            padding-bottom: 14px;
+            spacing: 10px;
+
+            // Progress Card
+            Rectangle {
+                height: 62px;
+                border-radius: 12px;
+                background: #FFFFFF;
+                border-width: 1.2px;
+                border-color: #DCE2E2;
+
+                VerticalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 11px;
+                    padding-bottom: 11px;
+                    spacing: 10px;
+
+                    HorizontalLayout {
+                        alignment: space-between;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: "Overall Progress: " + root.overall-progress-percent + "%";
+                                font-size: 12.5px;
+                                font-weight: 700;
+                                color: #111111;
+                            }
+                            Text {
+                                text: root.status-text;
+                                font-size: 11px;
+                                font-weight: 600;
+                                color: #1E8449;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Text {
+                            text: "ETA: " + root.eta-text;
+                            font-size: 10.5px;
+                            color: #6B7578;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    // Progress track + fill
+                    Rectangle {
+                        height: 8px;
+                        border-radius: 4px;
+                        background: #EDF1F1;
+
+                        Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            height: parent.height;
+                            width: parent.width * Math.clamp(root.overall-progress-percent / 100.0, 0.0, 1.0);
+                            border-radius: 4px;
+                            background: #2ECC71;
+                        }
+                    }
+                }
+            }
+
+            // Full-width Edit Algorithm button (Close removed; Back handles returning)
+            Rectangle {
+                height: 42px;
+                border-radius: 10px;
+                background: edit-ta.pressed ? #F0F3F3 : #FFFFFF;
+                border-width: 1.4px;
+                border-color: #111111;
+
+                HorizontalLayout {
+                    spacing: 7px;
+                    alignment: center;
+
+                    VerticalLayout {
+                        alignment: center;
+                        SlidersIcon {}
+                    }
+
+                    Text {
+                        text: "Edit Algorithm";
+                        font-size: 13px;
+                        font-weight: 700;
+                        color: #111111;
+                        vertical-alignment: center;
+                    }
+                }
+
+                edit-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.edit-from-index = 1;
+                        root.edit-to-index = Math.max(1, root.queue-items.length);
+                        root.show-edit-algorithm = true;
+                        root.edit-algorithm-clicked();
+                    }
+                }
+            }
+
+            // Full-width Start Process / Cancel Process toggle button
+            Rectangle {
+                height: 48px;
+                border-radius: 10px;
+                background: root.is-processing
+                    ? (start-ta.pressed ? #B71C1C : #E74C3C)
+                    : (start-ta.pressed ? #4ED465 : #65E87B);
+                border-width: 1.5px;
+                border-color: #111111;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: center;
+
+                    if !root.is-processing: VerticalLayout {
+                        alignment: center;
+                        PlayIcon {}
+                    }
+
+                    if root.is-processing: VerticalLayout {
+                        alignment: center;
+                        CloseIcon {
+                            width: 13px;
+                            height: 13px;
+                            icon-color: #FFFFFF;
+                        }
+                    }
+
+                    Text {
+                        text: root.is-processing ? "Cancel Process" : "Start Process";
+                        font-size: 15px;
+                        font-weight: 800;
+                        color: root.is-processing ? #FFFFFF : #111111;
+                        vertical-alignment: center;
+                    }
+                }
+
+                start-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        if (root.is-processing) {
+                            root.cancel-all-clicked();
+                        } else {
+                            root.start-process-clicked();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Floating Edit Algorithm overlay (edit_algorithm)
+    EditAlgorithmPanel {
+        width: parent.width;
+        height: parent.height;
+        open: root.show-edit-algorithm;
+        max-batch-index: Math.max(1, root.queue-items.length);
+        from-index <=> root.edit-from-index;
+        to-index <=> root.edit-to-index;
+        alignment-enabled <=> root.edit-alignment-enabled;
+        alignment-value <=> root.edit-alignment-value;
+        sr-enabled <=> root.edit-sr-enabled;
+        sr-value <=> root.edit-sr-value;
+        denoising-enabled <=> root.edit-denoising-enabled;
+        denoising-value <=> root.edit-denoising-value;
+        apply-clicked => {
+            root.show-edit-algorithm = false;
+            root.edit-algorithm-applied();
+        }
+        cancel-clicked => {
+            root.show-edit-algorithm = false;
+        }
+    }
+}

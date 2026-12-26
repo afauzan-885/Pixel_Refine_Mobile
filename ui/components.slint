@@ -1,0 +1,550 @@
+// Shared canonical icon set & reusable components so every screen uses 1 consistent style.
+
+export struct DropdownOption {
+    id: string,
+    label: string,
+    enabled: bool,
+    selected: bool,
+}
+
+export component BackIcon inherits Rectangle {
+    width: 18px;
+    height: 18px;
+    background: transparent;
+
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M 19 12 L 5 12 M 11 6 L 5 12 L 11 18";
+        stroke: #111111;
+        stroke-width: 2.2px;
+        fill: transparent;
+    }
+}
+
+export component ExportIcon inherits Rectangle {
+    width: 18px;
+    height: 18px;
+    background: transparent;
+
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M 12 16 L 12 4 M 7 9 L 12 4 L 17 9 M 5 15 L 5 19 L 19 19 L 19 15";
+        stroke: #111111;
+        stroke-width: 2.2px;
+        fill: transparent;
+    }
+}
+
+export component CloseIcon inherits Rectangle {
+    in property <color> icon-color: #111111;
+    width: 14px;
+    height: 14px;
+    background: transparent;
+
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M 6 6 L 18 18 M 18 6 L 6 18";
+        stroke: root.icon-color;
+        stroke-width: 2.6px;
+        fill: transparent;
+    }
+}
+
+export component FolderIcon inherits Rectangle {
+    in property <color> icon-color: #111111;
+    width: 16px;
+    height: 16px;
+    background: transparent;
+
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M 3 7 L 3 19 L 21 19 L 21 9 L 11 9 L 9 7 Z";
+        stroke: root.icon-color;
+        stroke-width: 2.2px;
+        fill: transparent;
+    }
+}
+
+export component SlidersIcon inherits Rectangle {
+    in property <color> icon-color: #111111;
+    width: 15px;
+    height: 15px;
+    background: transparent;
+
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M 4 7 L 20 7 M 4 17 L 20 17 M 9 4 L 9 10 M 15 14 L 15 20";
+        stroke: root.icon-color;
+        stroke-width: 2.2px;
+        fill: transparent;
+    }
+}
+
+export component PlayIcon inherits Rectangle {
+    in property <color> icon-color: #111111;
+    width: 14px;
+    height: 14px;
+    background: transparent;
+
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M 7 4 L 19 12 L 7 20 Z";
+        fill: root.icon-color;
+    }
+}
+
+export component HourglassIcon inherits Rectangle {
+    in property <color> icon-color: #B9770E;
+    width: 11px;
+    height: 11px;
+    background: transparent;
+
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M 6 3 L 18 3 M 6 21 L 18 21 M 7 3 L 7 7 L 12 12 L 17 7 L 17 3 M 7 21 L 7 17 L 12 12 L 17 17 L 17 21";
+        stroke: root.icon-color;
+        stroke-width: 2.2px;
+        fill: transparent;
+    }
+}
+
+export component SectionHeader inherits Rectangle {
+    in property <string> title: "";
+    height: 30px;
+    background: transparent;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        height: parent.height;
+        width: title-text.preferred-width + 26px;
+        background: #F2F4F3;
+        border-top-right-radius: 8px;
+        border-bottom-right-radius: 8px;
+
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 5px;
+            height: parent.height;
+            background: #70DCE2;
+        }
+
+        title-text := Text {
+            x: 13px;
+            y: 0px;
+            height: parent.height;
+            text: root.title;
+            font-size: 12px;
+            font-weight: 700;
+            color: #1A1A1A;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component MobileActionButton inherits Rectangle {
+    in property <string> label: "";
+    in property <color> bg: #FFFFFF;
+    in property <color> bg-pressed: #ECEFEF;
+    in property <color> text-color: #111111;
+    in property <length> font-size: 13px;
+    in property <int> font-weight: 700;
+    in property <length> btn-radius: 10px;
+    in property <length> border-w: 1.4px;
+    callback clicked();
+
+    height: 40px;
+    border-radius: root.btn-radius;
+    border-width: root.border-w;
+    border-color: #111111;
+    background: btn-ta.pressed ? root.bg-pressed : root.bg;
+
+    Text {
+        text: root.label;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        color: root.text-color;
+        width: parent.width;
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    btn-ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Reusable mobile floating overlay container with shared SectionHeader + crisp border style.
+// Drop any custom content inside via `@children`.
+export component OverlayPanel inherits Rectangle {
+    in property <bool> open: false;
+    in property <string> title: "";
+    in property <bool> show-close-button: false;
+    in property <length> card-width: 358px;
+    in property <length> card-height: 312px;
+    in property <length> body-padding: 14px;
+    callback dismissed();
+
+    visible: root.open;
+    x: 0px;
+    y: 0px;
+    background: #00000066;
+
+    TouchArea {
+        clicked => { root.dismissed(); }
+    }
+
+    Rectangle {
+        width: Math.min(root.card-width, parent.width - 24px);
+        height: root.card-height;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 14px;
+        background: #FFFFFF;
+        border-width: 1.8px;
+        border-color: #111111;
+        drop-shadow-blur: 18px;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: #00000033;
+        clip: true;
+
+        // Block backdrop taps from passing through card
+        TouchArea {}
+
+        VerticalLayout {
+            spacing: 0px;
+
+            // Consistent SectionHeader top bar + close button
+            Rectangle {
+                height: 46px;
+                background: #FFFFFF;
+
+                SectionHeader {
+                    x: 10px;
+                    y: 8px;
+                    title: root.title;
+                }
+
+                if root.show-close-button: Rectangle {
+                    x: parent.width - self.width - 10px;
+                    y: 8px;
+                    width: 30px;
+                    height: 30px;
+                    border-radius: 8px;
+                    background: ov-close-ta.pressed ? #FADBD8 : #F2F4F3;
+                    border-width: 1.2px;
+                    border-color: #111111;
+
+                    CloseIcon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 11px;
+                        height: 11px;
+                    }
+
+                    ov-close-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.dismissed(); }
+                    }
+                }
+
+                Rectangle {
+                    x: 0px;
+                    y: parent.height - 1.2px;
+                    width: parent.width;
+                    height: 1.2px;
+                    background: #E8ECEB;
+                }
+            }
+
+            // Swappable content slot
+            VerticalLayout {
+                vertical-stretch: 1;
+                padding: root.body-padding;
+                spacing: 10px;
+                @children
+            }
+        }
+    }
+}
+
+export component TopBar inherits Rectangle {
+    in property <bool> show-delete: false;
+    in property <int> selected-count: 0;
+    callback back-clicked();
+    callback export-clicked();
+    callback delete-clicked();
+
+    height: 48px;
+    background: #FFFFFF;
+
+    Rectangle {
+        x: 8px;
+        y: 6px;
+        width: 78px;
+        height: 36px;
+        border-radius: 8px;
+        background: back-touch.pressed ? #EEEEEE : transparent;
+
+        HorizontalLayout {
+            padding-left: 6px;
+            padding-right: 6px;
+            spacing: 4px;
+            alignment: center;
+
+            VerticalLayout {
+                alignment: center;
+                BackIcon {}
+            }
+
+            Text {
+                text: "Back";
+                font-size: 13px;
+                font-weight: 600;
+                color: #111111;
+                vertical-alignment: center;
+            }
+        }
+
+        back-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.back-clicked(); }
+        }
+    }
+
+    // Right actions: optional red Delete button beside Export
+    right-actions := HorizontalLayout {
+        x: parent.width - self.preferred-width - 8px;
+        y: 6px;
+        width: self.preferred-width;
+        height: 36px;
+        spacing: 6px;
+        alignment: end;
+
+        if root.show-delete: Rectangle {
+            width: del-lbl.preferred-width + 18px;
+            height: 34px;
+            y: 1px;
+            border-radius: 8px;
+            background: del-touch.pressed ? #B71C1C : #E74C3C;
+
+            del-lbl := Text {
+                text: root.selected-count > 0 ? "Delete (" + root.selected-count + ")" : "Delete";
+                font-size: 12px;
+                font-weight: 700;
+                color: #FFFFFF;
+                width: parent.width;
+                height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            del-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.delete-clicked(); }
+            }
+        }
+
+        Rectangle {
+            width: 84px;
+            height: 36px;
+            border-radius: 8px;
+            background: export-touch.pressed ? #EEEEEE : transparent;
+
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                spacing: 4px;
+                alignment: center;
+
+                VerticalLayout {
+                    alignment: center;
+                    ExportIcon {}
+                }
+
+                Text {
+                    text: "Export";
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: #111111;
+                    vertical-alignment: center;
+                }
+            }
+
+            export-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.export-clicked(); }
+            }
+        }
+    }
+
+    Rectangle {
+        x: 0px;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: #E8ECEB;
+    }
+}
+
+export component CustomDropdown inherits Rectangle {
+    in property <string> title: "";
+    in property <[DropdownOption]> options: [];
+    in property <bool> open: false;
+    in property <int> max-visible-items: 7;
+    in property <string> footer-action-label: "";
+    callback option-selected(string);
+    callback footer-action-clicked();
+    callback dismissed();
+
+    private property <length> header-h: root.title != "" ? 26px : 0px;
+    private property <length> footer-h: root.footer-action-label != "" ? 36px : 0px;
+    private property <length> item-h: 32px;
+    private property <length> list-full-h: root.options.length * root.item-h + 8px;
+    private property <length> list-capped-h: Math.min(root.list-full-h, root.max-visible-items * root.item-h + 8px);
+
+    visible: root.open;
+    height: root.header-h + root.list-capped-h + root.footer-h;
+    background: #FFFFFF;
+    border-radius: 10px;
+    border-width: 1.5px;
+    border-color: #111111;
+    drop-shadow-blur: 12px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: #00000033;
+    clip: true;
+
+    VerticalLayout {
+        spacing: 0px;
+
+        if root.title != "": Rectangle {
+            height: 26px;
+            background: #F7FAFA;
+            Text {
+                x: 10px;
+                text: root.title;
+                font-size: 10px;
+                font-weight: 700;
+                color: #5E6A6D;
+                vertical-alignment: center;
+                height: parent.height;
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: #E8ECEB;
+            }
+        }
+
+        // Scrollable list capped at 7 visible rows by default
+        Flickable {
+            height: root.list-capped-h;
+            content-width: parent.width;
+            content-height: Math.max(self.height, menu-items.preferred-height);
+
+            menu-items := VerticalLayout {
+                padding: 4px;
+                spacing: 2px;
+                alignment: start;
+
+                for opt in root.options: Rectangle {
+                    height: 30px;
+                    border-radius: 6px;
+                    background: opt.selected ? #99FFE6
+                              : (opt-ta.has-hover && opt.enabled ? #EEFBF8 : transparent);
+                    opacity: opt.enabled ? 1.0 : 0.45;
+
+                    Text {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        height: parent.height;
+                        text: opt.label;
+                        font-size: 12px;
+                        font-weight: opt.selected ? 700 : 500;
+                        color: #111111;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    opt-ta := TouchArea {
+                        enabled: opt.enabled;
+                        mouse-cursor: opt.enabled ? pointer : default;
+                        clicked => {
+                            root.option-selected(opt.id);
+                            root.dismissed();
+                        }
+                    }
+                }
+            }
+        }
+
+        // Optional crisp action footer (e.g. "+ Add Images")
+        if root.footer-action-label != "": Rectangle {
+            height: 36px;
+            background: footer-ta.has-hover ? #E8F5E9 : #F7FAFA;
+
+            Rectangle {
+                y: 0px;
+                height: 1px;
+                background: #E8ECEB;
+            }
+
+            Text {
+                text: root.footer-action-label;
+                font-size: 12px;
+                font-weight: 700;
+                color: #2E7D32;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: parent.width;
+                height: parent.height;
+            }
+
+            footer-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.footer-action-clicked();
+                    root.dismissed();
+                }
+            }
+        }
+    }
+}

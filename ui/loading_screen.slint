@@ -1,0 +1,214 @@
+export component LoadingScreen inherits Rectangle {
+    in property <float> progress: 0.75;
+    in property <string> status-label: "Loading";
+    in property <image> logo-image;
+
+    private property <float> clamped-progress:
+        root.progress < 0.0 ? 0.0 : (root.progress > 1.0 ? 1.0 : root.progress);
+
+    background: #FFFFFF;
+    border-radius: 28px;
+    clip: true;
+
+    VerticalLayout {
+        width: 100%;
+        height: 100%;
+        alignment: stretch;
+
+        // Top flexible spacer
+        Rectangle {
+            vertical-stretch: 1.2;
+            background: transparent;
+        }
+
+        // Centered circular logo badge (~200px diameter)
+        HorizontalLayout {
+            alignment: center;
+            height: 200px;
+
+            Rectangle {
+                width: 200px;
+                height: 200px;
+                border-radius: 100px;
+                background: #1B2028;
+                border-width: 2px;
+                border-color: #364152;
+                clip: true;
+
+                // Optional supplied logo image
+                if root.logo-image.width > 0 && root.logo-image.height > 0: Image {
+                    width: 100%;
+                    height: 100%;
+                    source: root.logo-image;
+                    image-fit: cover;
+                }
+
+                // Fallback styled mountain silhouette + PR typography badge
+                if root.logo-image.width == 0 || root.logo-image.height == 0: Rectangle {
+                    width: 100%;
+                    height: 100%;
+                    background: #1B2028;
+
+                    // Subtle horizon sky glow
+                    Rectangle {
+                        x: 20px;
+                        y: 18px;
+                        width: 160px;
+                        height: 160px;
+                        border-radius: 80px;
+                        background: #252E3B;
+                    }
+
+                    // Distant mountain ridge
+                    Path {
+                        x: 0px;
+                        y: 0px;
+                        width: 200px;
+                        height: 200px;
+                        viewbox-x: 0;
+                        viewbox-y: 0;
+                        viewbox-width: 200;
+                        viewbox-height: 200;
+                        fill: #2B3646;
+                        commands: "M -10 210 L 52 108 L 96 154 L 138 96 L 210 210 Z";
+                    }
+
+                    // Foreground dark mountain silhouette
+                    Path {
+                        x: 0px;
+                        y: 0px;
+                        width: 200px;
+                        height: 200px;
+                        viewbox-x: 0;
+                        viewbox-y: 0;
+                        viewbox-width: 200;
+                        viewbox-height: 200;
+                        fill: #12161C;
+                        commands: "M -10 210 L 38 138 L 76 172 L 122 118 L 166 164 L 210 132 L 210 210 Z";
+                    }
+
+                    // Subtle snow/ridge highlight on main peak
+                    Path {
+                        x: 0px;
+                        y: 0px;
+                        width: 200px;
+                        height: 200px;
+                        viewbox-x: 0;
+                        viewbox-y: 0;
+                        viewbox-width: 200;
+                        viewbox-height: 200;
+                        fill: #445368;
+                        commands: "M 138 96 L 126 116 L 138 112 L 150 120 Z";
+                    }
+
+                    // Bold PR monogram
+                    HorizontalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: 100%;
+                        height: 100%;
+                        alignment: center;
+                        padding-bottom: 18px;
+                        spacing: 2px;
+
+                        Text {
+                            text: "P";
+                            font-size: 74px;
+                            font-weight: 800;
+                            color: #7B7BFF;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: "R";
+                            font-size: 74px;
+                            font-weight: 800;
+                            color: #7BC8A4;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Gap between logo and banner
+        Rectangle {
+            height: 36px;
+            background: transparent;
+        }
+
+        // Full-width light gray banner strip
+        Rectangle {
+            width: 100%;
+            height: 64px;
+            background: #E6E9E7;
+
+            Text {
+                width: 100%;
+                height: 100%;
+                text: "PIXEL REFINE";
+                font-size: 30px;
+                font-weight: 800;
+                letter-spacing: 2px;
+                color: #000000;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        // Gap between banner and subtitle
+        Rectangle {
+            height: 16px;
+            background: transparent;
+        }
+
+        // Subtitle
+        Text {
+            text: "Computational Photography\nTools";
+            font-size: 15px;
+            font-weight: 400;
+            color: #222222;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        // Bottom flexible spacer
+        Rectangle {
+            vertical-stretch: 1.5;
+            background: transparent;
+        }
+
+        // Bottom cyan/aqua progress bar + Loading label directly below (matches Gambar 1)
+        VerticalLayout {
+            padding-left: 44px;
+            padding-right: 44px;
+            padding-bottom: 48px;
+            spacing: 8px;
+
+            Rectangle {
+                height: 12px;
+                width: 100%;
+                border-radius: 6px;
+                background: #9DF4F0;
+                clip: true;
+
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    height: 100%;
+                    width: parent.width * root.clamped-progress;
+                    border-radius: 6px;
+                    background: #3AD8D0;
+                }
+            }
+
+            Text {
+                text: root.status-label;
+                font-size: 16px;
+                font-weight: 500;
+                color: #111111;
+                horizontal-alignment: left;
+            }
+        }
+    }
+}

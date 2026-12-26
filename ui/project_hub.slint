@@ -1,0 +1,526 @@
+import { TopBar, SectionHeader } from "components.slint";
+
+export struct MobileProjectCard {
+    id: int,
+    name: string,
+    algo-badge: string,
+    image-count: int,
+    selected: bool,
+}
+
+component PlusIcon inherits Rectangle {
+    in property <length> arm-length: 22px;
+    in property <length> thickness: 3px;
+    in property <color> icon-color: #9E5E4E;
+    background: transparent;
+
+    Rectangle {
+        x: (parent.width - root.arm-length) / 2;
+        y: (parent.height - root.thickness) / 2;
+        width: root.arm-length;
+        height: root.thickness;
+        border-radius: root.thickness / 2;
+        background: root.icon-color;
+    }
+
+    Rectangle {
+        x: (parent.width - root.thickness) / 2;
+        y: (parent.height - root.arm-length) / 2;
+        width: root.thickness;
+        height: root.arm-length;
+        border-radius: root.thickness / 2;
+        background: root.icon-color;
+    }
+}
+
+component LandscapePlaceholder inherits Rectangle {
+    background: #F4F8F9;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: #C9D8DB;
+    clip: true;
+
+    // Sun dot
+    Rectangle {
+        x: parent.width * 0.66;
+        y: parent.height * 0.18;
+        width: 9px;
+        height: 9px;
+        border-radius: 4.5px;
+        background: #9ACCD2;
+    }
+
+    // Distant & foreground mountain silhouette
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 60;
+        viewbox-height: 40;
+        commands: "M 0 40 L 0 28 L 16 14 L 28 26 L 39 16 L 60 32 L 60 40 Z";
+        fill: #A7DCE0;
+        stroke: #5A8E94;
+        stroke-width: 1px;
+    }
+}
+
+component NewProjectCard inherits Rectangle {
+    in property <length> card-radius: 10px;
+    callback clicked();
+
+    width: 108px;
+    height: 128px;
+    background: #FFFFFF;
+    border-radius: root.card-radius;
+    border-width: 1.8px;
+    border-color: #111111;
+
+    states [
+        pressed when card-touch.pressed: {
+            background: #F5F5F5;
+        }
+    ]
+
+    // Rounded peach square with '+' (matches Gambar 3)
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 16px;
+        width: 68px;
+        height: 58px;
+        background: #FDE6DA;
+        border-radius: 10px;
+        border-width: 2.5px;
+        border-color: #C77474;
+
+        PlusIcon {
+            width: 100%;
+            height: 100%;
+            arm-length: 30px;
+            thickness: 4px;
+            icon-color: #C77474;
+        }
+    }
+
+    Text {
+        x: 6px;
+        y: 88px;
+        width: parent.width - 12px;
+        height: 22px;
+        text: "New Project";
+        font-size: 12px;
+        font-weight: 500;
+        color: #111111;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    card-touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component ProjectCardItem inherits Rectangle {
+    in property <MobileProjectCard> card;
+    in property <length> card-radius: 10px;
+    in property <bool> selection-mode: false;
+    callback clicked();
+    callback toggle-select();
+    callback long-press-select();
+
+    private property <bool> long-press-fired: false;
+
+    background: root.card.selected ? #F8FFF4 : #FFFFFF;
+    border-radius: root.card-radius;
+    border-width: 1.8px;
+    border-color: root.card.selected ? #2ECC71 : #111111;
+    clip: true;
+
+    states [
+        pressed when main-touch.pressed: {
+            background: #F0F4F4;
+        }
+    ]
+
+    long-press-timer := Timer {
+        interval: 450ms;
+        running: main-touch.pressed && !root.long-press-fired;
+        triggered => {
+            root.long-press-fired = true;
+            root.long-press-select();
+        }
+    }
+
+    // Main click target sits behind the checkbox TouchArea
+    main-touch := TouchArea {
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.long-press-fired = false;
+            }
+        }
+        clicked => {
+            if (!root.long-press-fired) {
+                if (root.selection-mode) {
+                    root.toggle-select();
+                } else {
+                    root.clicked();
+                }
+            }
+            root.long-press-fired = false;
+        }
+    }
+
+    // Center thumbnail placeholder
+    LandscapePlaceholder {
+        x: (parent.width - self.width) / 2;
+        y: 36px;
+        width: parent.width - 26px;
+        height: parent.height - 68px;
+    }
+
+    // Bottom project name
+    Text {
+        x: 6px;
+        y: parent.height - 25px;
+        width: parent.width - 12px;
+        height: 18px;
+        text: root.card.name;
+        font-size: 11.5px;
+        font-weight: 500;
+        color: #111111;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    // Top-right light green algorithm badge (flush inside corner like Figma)
+    if root.card.algo-badge != "": Rectangle {
+        x: parent.width - self.width;
+        y: 0px;
+        width: badge-lbl.preferred-width + 12px;
+        height: 22px;
+        border-radius: 6px;
+        background: #B8FF8F;
+
+        badge-lbl := Text {
+            text: root.card.algo-badge;
+            font-size: 10px;
+            font-weight: 600;
+            color: #17330A;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            width: parent.width;
+            height: parent.height;
+        }
+    }
+
+    // Top-left checkbox (flush inside corner like Figma)
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        background: root.card.selected ? #FFFFFF : #FFFFFF;
+        border-width: 1.5px;
+        border-color: #111111;
+
+        if root.card.selected: Path {
+            width: 100%;
+            height: 100%;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: 18;
+            viewbox-height: 18;
+            commands: "M 4 9.5 L 7.5 13 L 14 5.5";
+            stroke: #111111;
+            stroke-width: 2.2px;
+            fill: transparent;
+        }
+
+        TouchArea {
+            clicked => { root.toggle-select(); }
+        }
+    }
+}
+
+export component ProjectHubScreen inherits Rectangle {
+    in property <bool> is-empty: false;
+    in property <length> card-radius: 10px;
+    in property <int> selected-count: 0;
+    in-out property <bool> show-delete-confirm: false;
+    in property <[MobileProjectCard]> recent-projects: [];
+    in property <[MobileProjectCard]> other-projects: [];
+
+    callback back-clicked();
+    callback export-clicked();
+    callback new-project-clicked();
+    callback project-clicked(int);
+    callback toggle-select(int);
+    callback delete-selected-clicked();
+    callback clear-selection-clicked();
+
+    background: #FFFFFF;
+
+    VerticalLayout {
+        spacing: 0px;
+
+        // Top Bar — hidden when empty; shows red Delete beside Export when 1+ selected
+        if !root.is-empty: TopBar {
+            show-delete: root.selected-count > 0;
+            selected-count: root.selected-count;
+            back-clicked => { root.back-clicked(); }
+            export-clicked => { root.export-clicked(); }
+            delete-clicked => { root.show-delete-confirm = true; }
+        }
+
+        // Empty State
+        if root.is-empty: Rectangle {
+            vertical-stretch: 1;
+            background: #FFFFFF;
+
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 190px;
+                height: 190px;
+                border-radius: 28px;
+                background: empty-plus-touch.pressed ? #F2D3C6 : #F9E4DB;
+                border-width: 2.5px;
+                border-color: #C78A7A;
+
+                PlusIcon {
+                    width: 100%;
+                    height: 100%;
+                    arm-length: 68px;
+                    thickness: 8px;
+                    icon-color: #9E5E4E;
+                }
+
+                empty-plus-touch := TouchArea {
+                    clicked => { root.new-project-clicked(); }
+                }
+            }
+        }
+
+        // Populated State
+        if !root.is-empty: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 0px;
+            padding-top: 10px;
+
+            // RECENT PROJECT section header
+            Rectangle {
+                height: 36px;
+                background: transparent;
+
+                SectionHeader {
+                    x: 0px;
+                    y: 3px;
+                    title: "RECENT PROJECT";
+                }
+            }
+
+            // Horizontal cyan strip with New Project + recent-projects
+            Rectangle {
+                height: 152px;
+                background: #9FE9ED;
+
+                Flickable {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    content-width: 12px + (1 + root.recent-projects.length) * (108px + 10px) + 2px;
+                    content-height: parent.height;
+
+                    NewProjectCard {
+                        x: 12px;
+                        y: 12px;
+                        card-radius: root.card-radius;
+                        clicked => { root.new-project-clicked(); }
+                    }
+
+                    for card[idx] in root.recent-projects: ProjectCardItem {
+                        x: 12px + (idx + 1) * (108px + 10px);
+                        y: 12px;
+                        width: 108px;
+                        height: 128px;
+                        card-radius: root.card-radius;
+                        card: card;
+                        selection-mode: root.selected-count > 0;
+                        clicked => { root.project-clicked(card.id); }
+                        toggle-select => { root.toggle-select(card.id); }
+                        long-press-select => {
+                            if (!card.selected) {
+                                root.toggle-select(card.id);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // OTHER PROJECT section header (shown only when other-projects.length > 0)
+            if root.other-projects.length > 0: Rectangle {
+                height: 44px;
+                background: transparent;
+
+                SectionHeader {
+                    x: 0px;
+                    y: 10px;
+                    title: "OTHER PROJECT";
+                }
+            }
+
+            // Light cyan 3-column grid area
+            if root.other-projects.length > 0: Rectangle {
+                vertical-stretch: 1;
+                background: #DCF4F6;
+
+                grid-flick := Flickable {
+                    private property <length> grid-pad: 12px;
+                    private property <length> grid-gap: 10px;
+                    private property <length> item-height: 128px;
+                    private property <int> row-count: Math.ceil(root.other-projects.length / 3);
+                    private property <length> item-width: Math.max(80px, (self.width - 2 * grid-pad - 2 * grid-gap) / 3);
+
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    content-width: parent.width;
+                    content-height: grid-pad * 2 + row-count * item-height + Math.max(0, row-count - 1) * grid-gap;
+
+                    for card[idx] in root.other-projects: ProjectCardItem {
+                        x: grid-flick.grid-pad + Math.mod(idx, 3) * (grid-flick.item-width + grid-flick.grid-gap);
+                        y: grid-flick.grid-pad + Math.floor(idx / 3) * (grid-flick.item-height + grid-flick.grid-gap);
+                        width: grid-flick.item-width;
+                        height: grid-flick.item-height;
+                        card-radius: root.card-radius;
+                        card: card;
+                        selection-mode: root.selected-count > 0;
+                        clicked => { root.project-clicked(card.id); }
+                        toggle-select => { root.toggle-select(card.id); }
+                        long-press-select => {
+                            if (!card.selected) {
+                                root.toggle-select(card.id);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Fill remaining whitespace when there are no other-projects
+            if root.other-projects.length == 0: Rectangle {
+                vertical-stretch: 1;
+                background: #FFFFFF;
+            }
+        }
+    }
+
+    // Delete Confirmation Modal
+    if root.show-delete-confirm: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: #00000070;
+
+        TouchArea {
+            clicked => { root.show-delete-confirm = false; }
+        }
+
+        Rectangle {
+            width: Math.min(320px, parent.width - 40px);
+            height: 174px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 14px;
+            background: #FFFFFF;
+            border-width: 1.5px;
+            border-color: #111111;
+
+            // Block clicks from falling through to backdrop
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                alignment: space-between;
+
+                VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: "Hapus Batch?";
+                        font-size: 16px;
+                        font-weight: 700;
+                        color: #111111;
+                    }
+                    Text {
+                        text: "Apakah Anda yakin ingin menghapus " + root.selected-count + " batch terpilih secara permanen?";
+                        font-size: 12.5px;
+                        color: #4A5557;
+                        wrap: word-wrap;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+
+                    Rectangle {
+                        width: 78px;
+                        height: 36px;
+                        border-radius: 8px;
+                        background: #F2F4F3;
+                        border-width: 1px;
+                        border-color: #D0D7D6;
+
+                        Text {
+                            text: "Batal";
+                            font-size: 12.5px;
+                            font-weight: 600;
+                            color: #111111;
+                            width: parent.width;
+                            height: parent.height;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.show-delete-confirm = false; }
+                        }
+                    }
+
+                    Rectangle {
+                        width: 92px;
+                        height: 36px;
+                        border-radius: 8px;
+                        background: confirm-del-ta.pressed ? #B71C1C : #E74C3C;
+
+                        Text {
+                            text: "Hapus";
+                            font-size: 12.5px;
+                            font-weight: 700;
+                            color: #FFFFFF;
+                            width: parent.width;
+                            height: parent.height;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        confirm-del-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.show-delete-confirm = false;
+                                root.delete-selected-clicked();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

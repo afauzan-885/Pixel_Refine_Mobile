@@ -1,14 +1,18 @@
-﻿.gradle/
-build/
-**/build/
-local.properties
-.idea/
-*.iml
-.kotlin/
-captures/
-*.hprof
-*.pyc
-__pycache__/
+# Rust / Cargo build outputs
+/target/
+**/target/
+
+# Local caches & temporary outputs
 *.log
+*.tmp
+out_*/
+snapshot_*/
+__pycache__/
+.pytest_cache/
+*.pyc
+
+# OS & editor files
 .DS_Store
 Thumbs.db
+.vscode/
+.idea/

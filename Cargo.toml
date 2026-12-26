@@ -1,0 +1,25 @@
+[package]
+name = "pixel-refine-mobile"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Pixel Refine Mobile rebuilt from scratch on slint_framework"
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "renderer-femtovg"] }
+slint-framework-theme = { path = "../slint_framework/crates/theme" }
+slint-framework-domain = { path = "../slint_framework/crates/domain" }
+slint-framework-components = { path = "../slint_framework/crates/components" }
+slint-framework-facade = { path = "../slint_framework/crates/facade" }
+enhance-stack-core = { path = "crates/enhance_stack_core" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
