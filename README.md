@@ -87,5 +87,7 @@ cargo run -- --snapshot out_dir
 
 This project is licensed under the **GNU Lesser General Public License v3 (LGPL-3.0)** - see the [LICENSE](LICENSE) file for details.
 
+UI made with [Slint](https://slint.dev) under the Royalty-Free License.
+
 ## ⚠️ Status
 This application is **actively under development** and synchronized with the Pixel Refine core algorithms ecosystem.
