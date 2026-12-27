@@ -16,6 +16,8 @@ use slint_framework_domain::{
     next_batch_name, AlgorithmCategory, DatabaseManager, ExecutionState, ViewerCoordinator,
 };
 
+use crate::settings_state::SettingsState;
+
 pub const SECS_PER_DAY: u64 = 86_400;
 pub const DEFAULT_STALE_DAYS: u64 = 3;
 pub const LOADING_STAGE_SECS: f32 = 1.5;
@@ -106,6 +108,7 @@ pub struct MobileState {
     pub active_bottom_tab: usize,
     pub execution: ExecutionState,
     pub viewer: ViewerCoordinator,
+    pub settings: SettingsState,
     pub export_folder: String,
     pub export_queue_ids: Vec<i64>,
     pub export_marked_remove_ids: Vec<i64>,
@@ -116,6 +119,57 @@ pub struct MobileState {
 }
 
 impl MobileState {
+    /// Open a persistent SQLite database on disk (survives app close & reboot;
+    /// only cleared on uninstall or app data reset) and restore saved batches,
+    /// image counts, and process modes (`MD`/`SD`/`MSR`/`HDR`).
+    pub fn open_persistent(db_path: &std::path::Path, now_secs: u64) -> Self {
+        let db = match DatabaseManager::open(db_path) {
+            Ok(db) => db,
+            Err(_) => return Self::open_in_memory(),
+        };
+        let mut projects = Vec::new();
+        if let Ok(batches) = db.list_batches() {
+            for b in batches {
+                let mode = db
+                    .get_batch_process_mode(b.id)
+                    .unwrap_or_else(|_| "MD".to_string());
+                projects.push(ProjectEntry {
+                    id: b.id,
+                    name: b.name,
+                    algo_badge: mode,
+                    algo_summary: String::new(),
+                    image_count: b.image_count,
+                    selected: false,
+                    export_status: "Queued".to_string(),
+                    last_opened_secs: now_secs,
+                });
+            }
+        }
+        Self {
+            db,
+            screen: MobileScreen::Loading,
+            loading_progress: 0.0,
+            loading_label: "Loading".to_string(),
+            stale_days: DEFAULT_STALE_DAYS,
+            projects,
+            active_batch_id: None,
+            active_filename: String::new(),
+            denoising_label: "Average".to_string(),
+            alignment_label: "No Alignment".to_string(),
+            active_bottom_tab: 0,
+            execution: ExecutionState::Idle,
+            viewer: ViewerCoordinator::default(),
+            settings: SettingsState::default(),
+            export_folder: "/DCIM/PixelRefine/Export".to_string(),
+            export_queue_ids: Vec::new(),
+            export_marked_remove_ids: Vec::new(),
+            export_is_processing: false,
+            export_progress_percent: 0,
+            export_status_text: "Ready to process".to_string(),
+            export_eta_text: "--:--".to_string(),
+        }
+    }
+
     pub fn open_in_memory() -> Self {
         Self {
             db: DatabaseManager::open_in_memory().expect("in-memory SQLite failed"),
@@ -131,6 +185,7 @@ impl MobileState {
             active_bottom_tab: 0,
             execution: ExecutionState::Idle,
             viewer: ViewerCoordinator::default(),
+            settings: SettingsState::default(),
             export_folder: "/DCIM/PixelRefine/Export".to_string(),
             export_queue_ids: Vec::new(),
             export_marked_remove_ids: Vec::new(),
@@ -349,6 +404,59 @@ impl MobileState {
         ids.len()
     }
 
+    /// Deletes a single batch (by ID) from both memory and SQLite.
+    /// Returns `true` when a batch was actually removed.
+    pub fn delete_batch(&mut self, batch_id: i64) -> bool {
+        if !self.projects.iter().any(|p| p.id == batch_id) {
+            return false;
+        }
+        let _ = self.db.delete_batch(batch_id);
+        self.projects.retain(|p| p.id != batch_id);
+        if self.active_batch_id == Some(batch_id) {
+            self.active_batch_id = self.projects.first().map(|p| p.id);
+        }
+        true
+    }
+
+    /// Deletes several batches (de-duplicated) from both memory and SQLite.
+    /// Returns the number of batches actually removed.
+    pub fn delete_batches(&mut self, batch_ids: &[i64]) -> usize {
+        let mut removed = 0;
+        for id in batch_ids {
+            if self.delete_batch(*id) {
+                removed += 1;
+            }
+        }
+        removed
+    }
+
+    /// Appends one image (by name) to a batch, mirroring the change into SQLite
+    /// and keeping the in-memory image-count in sync. The first image added to
+    /// an empty batch automatically becomes its reference image.
+    /// Returns the inserted image name.
+    pub fn add_images_to_batch(&mut self, batch_id: i64, names: &[String]) -> String {
+        let name = names
+            .iter()
+            .find(|n| !n.trim().is_empty())
+            .cloned()
+            .unwrap_or_else(|| "IMG_001".to_string());
+        let is_first = self
+            .db
+            .get_batch_images(batch_id)
+            .map(|rows| rows.is_empty())
+            .unwrap_or(true);
+        if let Ok(img_id) = self.db.add_image(&name, is_first) {
+            let _ = self.db.attach_image_to_batch(batch_id, img_id, is_first);
+        }
+        if let Some(p) = self.projects.iter_mut().find(|p| p.id == batch_id) {
+            p.image_count += 1;
+        }
+        if self.active_batch_id == Some(batch_id) && self.active_filename.trim().is_empty() {
+            self.active_filename = name.clone();
+        }
+        name
+    }
+
     pub fn back_to_hub(&mut self, now_secs: u64) {
         if let Some(active_id) = self.active_batch_id {
             if let Some(p) = self.projects.iter_mut().find(|p| p.id == active_id) {
@@ -555,6 +663,61 @@ mod tests {
         assert_eq!(removed, 2);
         assert_eq!(s.export_queue_ids, vec![b2]);
         assert!(s.export_marked_remove_ids.is_empty());
+    }
+
+    #[test]
+    fn delete_batch_and_delete_batches_remove_targets() {
+        let mut s = MobileState::open_in_memory();
+        s.advance_readiness(1.0, "Ready");
+        let b1 = s.create_and_open_project(100, "Average");
+        let b2 = s.create_and_open_project(200, "Average");
+        let b3 = s.create_and_open_project(300, "Average");
+
+        // Single delete of the active batch re-points active_batch_id.
+        assert!(s.delete_batch(b3));
+        assert!(!s.projects.iter().any(|p| p.id == b3));
+        assert_eq!(s.active_batch_id, Some(b1));
+        // Double delete is a safe no-op.
+        assert!(!s.delete_batch(b3));
+
+        // Multi delete removes only the given IDs and reports the count.
+        assert_eq!(s.delete_batches(&[b1, b2, b2]), 2);
+        assert!(s.projects.is_empty());
+        assert_eq!(s.active_batch_id, None);
+    }
+
+    #[test]
+    fn add_images_to_batch_syncs_db_and_counts() {
+        let mut s = MobileState::open_in_memory();
+        s.advance_readiness(1.0, "Ready");
+        let id = s.create_and_open_project(100, "Average");
+
+        let n1 = s.add_images_to_batch(id, &["IMG_001".to_string()]);
+        let n2 = s.add_images_to_batch(id, &["IMG_002".to_string(), String::new()]);
+        assert_eq!(n1, "IMG_001");
+        assert_eq!(n2, "IMG_002");
+
+        let rows = s.db.get_batch_images(id).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows[0].is_reference, "first image becomes reference");
+        assert_eq!(
+            s.projects.iter().find(|p| p.id == id).unwrap().image_count,
+            2
+        );
+        assert_eq!(s.active_filename, "IMG_001");
+
+        // Unknown batch: DB insert is skipped, no panic, name still returned.
+        let ghost = s.add_images_to_batch(999, &["IMG_009".to_string()]);
+        assert_eq!(ghost, "IMG_009");
+    }
+
+    #[test]
+    fn settings_field_defaults_and_updates() {
+        let mut s = MobileState::open_in_memory();
+        assert!(!s.settings.theme_dark);
+        s.settings.theme_dark = true;
+        s.settings.jpeg_quality = crate::settings_state::clamp_jpeg_quality(250);
+        assert_eq!(s.settings.jpeg_quality, 100);
     }
 
     #[test]

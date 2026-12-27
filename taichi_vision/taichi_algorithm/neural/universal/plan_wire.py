@@ -1240,9 +1240,39 @@ def _resolve_host_propagator(
         values = np.concatenate(parts).astype(np.int64)
         return values, (values.size,)
 
-    if op in ("Unsqueeze", "Squeeze", "Reshape", "Identity"):
+    if op in ("Unsqueeze", "Squeeze", "Identity"):
         # Shape-only moves: the element order and count are unchanged.
         value = _host_operand(node, 0, host_values, plan).ravel()
+        return value, (value.size,)
+
+    if op == "Reshape":
+        # Preserve the **real** target shape (e.g. [-1, 2] -> (4, 2)) so downstream
+        # Slice / Transpose on PyTorch F.pad metadata operate on the right axes.
+        value = _host_operand(node, 0, host_values, plan).ravel()
+        if len(node.inputs) > 1 and node.inputs[1]:
+            raw_target = [int(v) for v in _host_operand(node, 1, host_values, plan).ravel()]
+            src_shape = shapes.get(node.inputs[0]) or (value.size,)
+            resolved: list[int] = []
+            infer_idx = -1
+            known = 1
+            for i, dim in enumerate(raw_target):
+                if dim == 0 and i < len(src_shape):
+                    d = int(src_shape[i])
+                    resolved.append(d)
+                    known *= d
+                elif dim == -1:
+                    if infer_idx != -1:
+                        infer_idx = -2
+                        break
+                    infer_idx = i
+                    resolved.append(-1)
+                else:
+                    resolved.append(dim)
+                    known *= dim
+            if infer_idx >= 0 and known > 0 and value.size % known == 0:
+                resolved[infer_idx] = value.size // known
+            if infer_idx != -2 and all(d > 0 for d in resolved) and int(np.prod(resolved)) == value.size:
+                return value, tuple(resolved)
         return value, (value.size,)
 
     if op == "Transpose":

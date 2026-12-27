@@ -26,6 +26,7 @@ pub fn active_backend() -> ComputeBackend {
 pub fn active_backend_name() -> &'static str {
     match active_backend() {
         ComputeBackend::Vulkan => "vulkan",
+        ComputeBackend::CpuArm => "cpu_arm",
         ComputeBackend::Cpu => "cpu",
         ComputeBackend::OpenGl => "opengl",
         ComputeBackend::Gles => "gles",

@@ -1,10 +1,13 @@
 import { TopBar, SectionHeader } from "components.slint";
+import { AppTheme } from "theme.slint";
 
 export struct MobileProjectCard {
     id: int,
     name: string,
     algo-badge: string,
     image-count: int,
+    thumbnail: image,
+    has-thumbnail: bool,
     selected: bool,
 }
 
@@ -71,14 +74,14 @@ component NewProjectCard inherits Rectangle {
 
     width: 108px;
     height: 128px;
-    background: #FFFFFF;
+    background: AppTheme.surface;
     border-radius: root.card-radius;
     border-width: 1.8px;
-    border-color: #111111;
+    border-color: AppTheme.border;
 
     states [
         pressed when card-touch.pressed: {
-            background: #F5F5F5;
+            background: AppTheme.surface-pressed;
         }
     ]
 
@@ -88,17 +91,17 @@ component NewProjectCard inherits Rectangle {
         y: 16px;
         width: 68px;
         height: 58px;
-        background: #FDE6DA;
+        background: AppTheme.peach-bg;
         border-radius: 10px;
         border-width: 2.5px;
-        border-color: #C77474;
+        border-color: AppTheme.peach-border;
 
         PlusIcon {
             width: 100%;
             height: 100%;
             arm-length: 30px;
             thickness: 4px;
-            icon-color: #C77474;
+            icon-color: AppTheme.peach-border;
         }
     }
 
@@ -110,7 +113,7 @@ component NewProjectCard inherits Rectangle {
         text: "New Project";
         font-size: 12px;
         font-weight: 500;
-        color: #111111;
+        color: AppTheme.text;
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
@@ -131,10 +134,10 @@ component ProjectCardItem inherits Rectangle {
 
     private property <bool> long-press-fired: false;
 
-    background: root.card.selected ? #F8FFF4 : #FFFFFF;
+    background: root.card.selected ? AppTheme.badge-bg : AppTheme.surface;
     border-radius: root.card-radius;
     border-width: 1.8px;
-    border-color: root.card.selected ? #2ECC71 : #111111;
+    border-color: root.card.selected ? AppTheme.start-bg : AppTheme.border;
     clip: true;
 
     states [
@@ -171,8 +174,26 @@ component ProjectCardItem inherits Rectangle {
         }
     }
 
-    // Center thumbnail placeholder
-    LandscapePlaceholder {
+    // Shared reference image thumbnail when available; landscape placeholder when empty
+    if root.card.has-thumbnail: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 30px;
+        width: parent.width - 22px;
+        height: parent.height - 62px;
+        border-radius: 6px;
+        clip: true;
+        border-width: 1px;
+        border-color: root.card.selected ? AppTheme.start-bg : #C9D8DB;
+
+        Image {
+            width: 100%;
+            height: 100%;
+            source: root.card.thumbnail;
+            image-fit: cover;
+        }
+    }
+
+    if !root.card.has-thumbnail: LandscapePlaceholder {
         x: (parent.width - self.width) / 2;
         y: 36px;
         width: parent.width - 26px;
@@ -188,7 +209,7 @@ component ProjectCardItem inherits Rectangle {
         text: root.card.name;
         font-size: 11.5px;
         font-weight: 500;
-        color: #111111;
+        color: AppTheme.text;
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
@@ -201,13 +222,13 @@ component ProjectCardItem inherits Rectangle {
         width: badge-lbl.preferred-width + 12px;
         height: 22px;
         border-radius: 6px;
-        background: #B8FF8F;
+        background: AppTheme.badge-bg;
 
         badge-lbl := Text {
             text: root.card.algo-badge;
             font-size: 10px;
             font-weight: 600;
-            color: #17330A;
+            color: AppTheme.badge-text;
             horizontal-alignment: center;
             vertical-alignment: center;
             width: parent.width;
@@ -260,8 +281,10 @@ export component ProjectHubScreen inherits Rectangle {
     callback toggle-select(int);
     callback delete-selected-clicked();
     callback clear-selection-clicked();
+    callback settings-entry-clicked();
+    callback delete-confirmed(int); // -1 == delete all selected
 
-    background: #FFFFFF;
+    background: AppTheme.bg;
 
     VerticalLayout {
         spacing: 0px;
@@ -275,31 +298,90 @@ export component ProjectHubScreen inherits Rectangle {
             delete-clicked => { root.show-delete-confirm = true; }
         }
 
-        // Empty State
-        if root.is-empty: Rectangle {
+        // Empty State placeholder ("No batches yet" + folder icon + compact New Batch button)
+        if root.is-empty: VerticalLayout {
             vertical-stretch: 1;
-            background: #FFFFFF;
+            horizontal-stretch: 1;
+            alignment: center;
+            padding-left: 32px;
+            padding-right: 32px;
+            padding-bottom: 24px;
+            spacing: 12px;
 
-            Rectangle {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                width: 190px;
-                height: 190px;
-                border-radius: 28px;
-                background: empty-plus-touch.pressed ? #F2D3C6 : #F9E4DB;
-                border-width: 2.5px;
-                border-color: #C78A7A;
+            HorizontalLayout {
+                alignment: center;
 
-                PlusIcon {
-                    width: 100%;
-                    height: 100%;
-                    arm-length: 68px;
-                    thickness: 8px;
-                    icon-color: #9E5E4E;
+                // Crisp amber folder icon
+                Path {
+                    width: 68px;
+                    height: 54px;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: 64;
+                    viewbox-height: 52;
+                    commands: "M 4 12 C 4 8.7 6.7 6 10 6 L 24 6 L 30 12 L 54 12 C 57.3 12 60 14.7 60 18 L 60 44 C 60 47.3 57.3 50 54 50 L 10 50 C 6.7 50 4 47.3 4 44 Z";
+                    fill: #FCD34D;
+                    stroke: #F59E0B;
+                    stroke-width: 1.5px;
                 }
+            }
 
-                empty-plus-touch := TouchArea {
-                    clicked => { root.new-project-clicked(); }
+            Text {
+                text: "No batches yet";
+                font-size: 19px;
+                font-weight: 700;
+                color: AppTheme.text;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: "Create a new batch or import images to get started.";
+                font-size: 13px;
+                color: AppTheme.text-muted;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                padding-top: 8px;
+
+                Rectangle {
+                    width: 156px;
+                    height: 44px;
+                    border-radius: 12px;
+                    background: empty-plus-touch.pressed ? AppTheme.accent-pressed : AppTheme.accent;
+
+                    HorizontalLayout {
+                        width: 100%;
+                        height: 100%;
+                        alignment: center;
+                        spacing: 8px;
+
+                        VerticalLayout {
+                            alignment: center;
+                            PlusIcon {
+                                width: 14px;
+                                height: 14px;
+                                arm-length: 13px;
+                                thickness: 2.3px;
+                                icon-color: #0B3A36;
+                            }
+                        }
+
+                        Text {
+                            text: "New Batch";
+                            font-size: 13.5px;
+                            font-weight: 700;
+                            color: #0B3A36;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    empty-plus-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.new-project-clicked(); }
+                    }
                 }
             }
         }
@@ -325,7 +407,7 @@ export component ProjectHubScreen inherits Rectangle {
             // Horizontal cyan strip with New Project + recent-projects
             Rectangle {
                 height: 152px;
-                background: #9FE9ED;
+                background: AppTheme.strip;
 
                 Flickable {
                     x: 0px;
@@ -376,7 +458,7 @@ export component ProjectHubScreen inherits Rectangle {
             // Light cyan 3-column grid area
             if root.other-projects.length > 0: Rectangle {
                 vertical-stretch: 1;
-                background: #DCF4F6;
+                background: AppTheme.strip-alt;
 
                 grid-flick := Flickable {
                     private property <length> grid-pad: 12px;
@@ -418,6 +500,39 @@ export component ProjectHubScreen inherits Rectangle {
             }
         }
     }
+
+    // Settings gear entry (bottom-right floating cyan pill)
+        Rectangle {
+            x: parent.width - self.width - 14px;
+            y: parent.height - self.height - 14px;
+            width: 46px;
+            height: 46px;
+            border-radius: 23px;
+            background: settings-ta.pressed ? #26CEB6 : #33E6CC;
+            drop-shadow-blur: 8px;
+            drop-shadow-offset-y: 2px;
+            drop-shadow-color: #00000022;
+
+            Path {
+                width: 22px;
+                height: 22px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                viewbox-x: 0;
+                viewbox-y: 0;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: "M 12 8.5 A 3.5 3.5 0 1 0 12 15.5 A 3.5 3.5 0 1 0 12 8.5 M 12 2 L 12 5 M 12 19 L 12 22 M 2 12 L 5 12 M 19 12 L 22 12 M 4.9 4.9 L 7 7 M 17 17 L 19.1 19.1 M 19.1 4.9 L 17 7 M 7 17 L 4.9 19.1";
+                stroke: #0B3A36;
+                stroke-width: 2px;
+                fill: transparent;
+            }
+
+            settings-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.settings-entry-clicked(); }
+            }
+        }
 
     // Delete Confirmation Modal
     if root.show-delete-confirm: Rectangle {
@@ -515,7 +630,7 @@ export component ProjectHubScreen inherits Rectangle {
                             mouse-cursor: pointer;
                             clicked => {
                                 root.show-delete-confirm = false;
-                                root.delete-selected-clicked();
+                                root.delete-confirmed(-1);
                             }
                         }
                     }

@@ -1,3 +1,5 @@
+import { AppTheme } from "theme.slint";
+
 // Shared canonical icon set & reusable components so every screen uses 1 consistent style.
 
 export struct DropdownOption {
@@ -20,7 +22,7 @@ export component BackIcon inherits Rectangle {
         viewbox-width: 24;
         viewbox-height: 24;
         commands: "M 19 12 L 5 12 M 11 6 L 5 12 L 11 18";
-        stroke: #111111;
+        stroke: AppTheme.text;
         stroke-width: 2.2px;
         fill: transparent;
     }
@@ -39,14 +41,14 @@ export component ExportIcon inherits Rectangle {
         viewbox-width: 24;
         viewbox-height: 24;
         commands: "M 12 16 L 12 4 M 7 9 L 12 4 L 17 9 M 5 15 L 5 19 L 19 19 L 19 15";
-        stroke: #111111;
+        stroke: AppTheme.text;
         stroke-width: 2.2px;
         fill: transparent;
     }
 }
 
 export component CloseIcon inherits Rectangle {
-    in property <color> icon-color: #111111;
+    in property <color> icon-color: AppTheme.text;
     width: 14px;
     height: 14px;
     background: transparent;
@@ -66,7 +68,7 @@ export component CloseIcon inherits Rectangle {
 }
 
 export component FolderIcon inherits Rectangle {
-    in property <color> icon-color: #111111;
+    in property <color> icon-color: AppTheme.text;
     width: 16px;
     height: 16px;
     background: transparent;
@@ -86,7 +88,7 @@ export component FolderIcon inherits Rectangle {
 }
 
 export component SlidersIcon inherits Rectangle {
-    in property <color> icon-color: #111111;
+    in property <color> icon-color: AppTheme.text;
     width: 15px;
     height: 15px;
     background: transparent;
@@ -106,7 +108,7 @@ export component SlidersIcon inherits Rectangle {
 }
 
 export component PlayIcon inherits Rectangle {
-    in property <color> icon-color: #111111;
+    in property <color> icon-color: AppTheme.text;
     width: 14px;
     height: 14px;
     background: transparent;
@@ -153,7 +155,7 @@ export component SectionHeader inherits Rectangle {
         y: 0px;
         height: parent.height;
         width: title-text.preferred-width + 26px;
-        background: #F2F4F3;
+        background: AppTheme.surface-alt;
         border-top-right-radius: 8px;
         border-bottom-right-radius: 8px;
 
@@ -162,7 +164,7 @@ export component SectionHeader inherits Rectangle {
             y: 0px;
             width: 5px;
             height: parent.height;
-            background: #70DCE2;
+            background: AppTheme.accent;
         }
 
         title-text := Text {
@@ -172,7 +174,7 @@ export component SectionHeader inherits Rectangle {
             text: root.title;
             font-size: 12px;
             font-weight: 700;
-            color: #1A1A1A;
+            color: AppTheme.text;
             vertical-alignment: center;
         }
     }
@@ -180,9 +182,9 @@ export component SectionHeader inherits Rectangle {
 
 export component MobileActionButton inherits Rectangle {
     in property <string> label: "";
-    in property <color> bg: #FFFFFF;
-    in property <color> bg-pressed: #ECEFEF;
-    in property <color> text-color: #111111;
+    in property <color> bg: AppTheme.surface-alt;
+    in property <color> bg-pressed: AppTheme.surface-pressed;
+    in property <color> text-color: AppTheme.text;
     in property <length> font-size: 13px;
     in property <int> font-weight: 700;
     in property <length> btn-radius: 10px;
@@ -192,7 +194,7 @@ export component MobileActionButton inherits Rectangle {
     height: 40px;
     border-radius: root.btn-radius;
     border-width: root.border-w;
-    border-color: #111111;
+    border-color: AppTheme.border;
     background: btn-ta.pressed ? root.bg-pressed : root.bg;
 
     Text {
@@ -314,7 +316,7 @@ export component TopBar inherits Rectangle {
     callback delete-clicked();
 
     height: 48px;
-    background: #FFFFFF;
+    background: AppTheme.surface;
 
     Rectangle {
         x: 8px;
@@ -322,7 +324,7 @@ export component TopBar inherits Rectangle {
         width: 78px;
         height: 36px;
         border-radius: 8px;
-        background: back-touch.pressed ? #EEEEEE : transparent;
+        background: back-touch.pressed ? AppTheme.surface-pressed : transparent;
 
         HorizontalLayout {
             padding-left: 6px;
@@ -339,7 +341,7 @@ export component TopBar inherits Rectangle {
                 text: "Back";
                 font-size: 13px;
                 font-weight: 600;
-                color: #111111;
+                color: AppTheme.text;
                 vertical-alignment: center;
             }
         }
@@ -387,7 +389,7 @@ export component TopBar inherits Rectangle {
             width: 84px;
             height: 36px;
             border-radius: 8px;
-            background: export-touch.pressed ? #EEEEEE : transparent;
+            background: export-touch.pressed ? AppTheme.surface-pressed : transparent;
 
             HorizontalLayout {
                 padding-left: 6px;
@@ -404,7 +406,7 @@ export component TopBar inherits Rectangle {
                     text: "Export";
                     font-size: 13px;
                     font-weight: 600;
-                    color: #111111;
+                    color: AppTheme.text;
                     vertical-alignment: center;
                 }
             }
@@ -421,7 +423,7 @@ export component TopBar inherits Rectangle {
         y: parent.height - 1px;
         width: parent.width;
         height: 1px;
-        background: #E8ECEB;
+        background: AppTheme.divider;
     }
 }
 
@@ -431,7 +433,10 @@ export component CustomDropdown inherits Rectangle {
     in property <bool> open: false;
     in property <int> max-visible-items: 7;
     in property <string> footer-action-label: "";
+    in property <bool> show-item-delete: false;
     callback option-selected(string);
+    callback item-delete-clicked(string);
+    callback item-long-press(string);
     callback footer-action-clicked();
     callback dismissed();
 
@@ -443,10 +448,10 @@ export component CustomDropdown inherits Rectangle {
 
     visible: root.open;
     height: root.header-h + root.list-capped-h + root.footer-h;
-    background: #FFFFFF;
+    background: AppTheme.surface;
     border-radius: 10px;
     border-width: 1.5px;
-    border-color: #111111;
+    border-color: AppTheme.border;
     drop-shadow-blur: 12px;
     drop-shadow-offset-y: 4px;
     drop-shadow-color: #00000033;
@@ -486,30 +491,81 @@ export component CustomDropdown inherits Rectangle {
                 alignment: start;
 
                 for opt in root.options: Rectangle {
-                    height: 30px;
+                    private property <bool> lp-fired: false;
+
+                    height: 32px;
                     border-radius: 6px;
-                    background: opt.selected ? #99FFE6
-                              : (opt-ta.has-hover && opt.enabled ? #EEFBF8 : transparent);
+                    background: opt.selected ? AppTheme.accent
+                              : (opt-ta.has-hover && opt.enabled ? AppTheme.surface-pressed : transparent);
                     opacity: opt.enabled ? 1.0 : 0.45;
+
+                    lp-timer := Timer {
+                        interval: 450ms;
+                        running: opt-ta.pressed && !parent.lp-fired;
+                        triggered => {
+                            parent.lp-fired = true;
+                            root.item-long-press(opt.id);
+                        }
+                    }
 
                     Text {
                         x: 10px;
-                        width: parent.width - 20px;
+                        width: root.show-item-delete ? parent.width - 42px : parent.width - 20px;
                         height: parent.height;
                         text: opt.label;
                         font-size: 12px;
                         font-weight: opt.selected ? 700 : 500;
-                        color: #111111;
+                        color: opt.selected ? AppTheme.accent-text : AppTheme.text;
                         vertical-alignment: center;
                         overflow: elide;
                     }
 
                     opt-ta := TouchArea {
+                        x: 0px;
+                        width: root.show-item-delete ? parent.width - 30px : parent.width;
                         enabled: opt.enabled;
                         mouse-cursor: opt.enabled ? pointer : default;
+                        pointer-event(event) => {
+                            if (event.kind == PointerEventKind.down) {
+                                parent.lp-fired = false;
+                            }
+                        }
                         clicked => {
-                            root.option-selected(opt.id);
-                            root.dismissed();
+                            if (!parent.lp-fired) {
+                                root.option-selected(opt.id);
+                                root.dismissed();
+                            }
+                            parent.lp-fired = false;
+                        }
+                    }
+
+                    // Per-item red 'X' delete button (matches user sketch)
+                    if root.show-item-delete: Rectangle {
+                        x: parent.width - 28px;
+                        y: 4px;
+                        width: 24px;
+                        height: 24px;
+                        border-radius: 6px;
+                        background: del-x-ta.pressed ? #FDE2E1 : transparent;
+
+                        Path {
+                            x: 6px;
+                            y: 6px;
+                            width: 12px;
+                            height: 12px;
+                            viewbox-x: 0;
+                            viewbox-y: 0;
+                            viewbox-width: 24;
+                            viewbox-height: 24;
+                            commands: "M 6 6 L 18 18 M 18 6 L 6 18";
+                            stroke: #E05A55;
+                            stroke-width: 2.8px;
+                            fill: transparent;
+                        }
+
+                        del-x-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.item-delete-clicked(opt.id); }
                         }
                     }
                 }
@@ -543,6 +599,126 @@ export component CustomDropdown inherits Rectangle {
                 clicked => {
                     root.footer-action-clicked();
                     root.dismissed();
+                }
+            }
+        }
+    }
+}
+
+export struct FilmstripItem {
+    id: string,
+    format-badge: string,
+    thumbnail: image,
+    has-thumbnail: bool,
+    selected: bool,
+}
+
+// Reusable horizontal thumbnail filmstrip (Single Enhance / SD mode).
+// Shows ~5-6 square thumbnails per screen with format badge (DNG/JPG/PNG/TIFF).
+export component ThumbnailFilmstrip inherits Rectangle {
+    in property <[FilmstripItem]> items: [];
+    in property <length> thumb-size: 56px;
+    in property <length> thumb-gap: 6px;
+    callback item-selected(string);
+    callback item-long-pressed(string);
+
+    height: 70px;
+    background: AppTheme.surface-alt;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: 1px;
+        background: AppTheme.border;
+    }
+
+    Flickable {
+        x: 0px;
+        y: 1px;
+        width: parent.width;
+        height: parent.height - 1px;
+        content-width: 12px + root.items.length * (root.thumb-size + root.thumb-gap) + 6px;
+        content-height: parent.height - 1px;
+
+        for item[idx] in root.items: Rectangle {
+            private property <bool> lp-fired: false;
+
+            x: 8px + idx * (root.thumb-size + root.thumb-gap);
+            y: (parent.height - root.thumb-size) / 2;
+            width: root.thumb-size;
+            height: root.thumb-size;
+            border-radius: 8px;
+            background: AppTheme.surface;
+            border-width: item.selected ? 2.2px : 1px;
+            border-color: item.selected ? AppTheme.accent : AppTheme.border;
+            clip: true;
+
+            if item.has-thumbnail: Image {
+                width: 100%;
+                height: 100%;
+                source: item.thumbnail;
+                image-fit: cover;
+            }
+
+            if !item.has-thumbnail: Rectangle {
+                width: 100%;
+                height: 100%;
+                background: AppTheme.surface-pressed;
+
+                Text {
+                    text: "...";
+                    font-size: 10px;
+                    color: AppTheme.text-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    width: 100%;
+                    height: 100%;
+                }
+            }
+
+            // Tiny format pill badge (DNG / JPG / PNG / TIFF) matching desktop Single Enhance
+            if item.format-badge != "": Rectangle {
+                x: 3px;
+                y: 3px;
+                width: fmt-lbl.preferred-width + 6px;
+                height: 13px;
+                border-radius: 4px;
+                background: item.selected ? AppTheme.accent : #000000AA;
+
+                fmt-lbl := Text {
+                    text: item.format-badge;
+                    font-size: 7.5px;
+                    font-weight: 700;
+                    color: item.selected ? #0B3A36 : #FFFFFF;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    width: 100%;
+                    height: 100%;
+                }
+            }
+
+            lp-timer := Timer {
+                interval: 450ms;
+                running: thumb-ta.pressed && !parent.lp-fired;
+                triggered => {
+                    parent.lp-fired = true;
+                    root.item-long-pressed(item.id);
+                }
+            }
+
+            thumb-ta := TouchArea {
+                mouse-cursor: pointer;
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.down) {
+                        parent.lp-fired = false;
+                    }
+                }
+                clicked => {
+                    if (!parent.lp-fired) {
+                        root.item-selected(item.id);
+                    }
+                    parent.lp-fired = false;
                 }
             }
         }

@@ -1,0 +1,500 @@
+import { SectionHeader, BackIcon, DropdownOption } from "components.slint";
+import { AppTheme } from "theme.slint";
+
+// Mobile Settings screen. Pure presentation only: values live in Rust
+// `settings_state::SettingsState` and mutations flow via callbacks.
+
+// Theme switch with sun (light) and crescent moon (dark) icons.
+component ThemeSwitch inherits Rectangle {
+    in property <bool> dark: false;
+    callback toggled(bool);
+
+    width: 68px;
+    height: 32px;
+    border-radius: 16px;
+    border-width: 1.4px;
+    border-color: root.dark ? #3E4C59 : #C8D6D8;
+    background: root.dark ? #1E293B : #E6F4F6;
+
+    // Sun icon (left)
+    Path {
+        x: 9px;
+        y: 8px;
+        width: 16px;
+        height: 16px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M 12 7 A 5 5 0 1 0 12 17 A 5 5 0 1 0 12 7 Z M 12 1 L 12 4 M 12 20 L 12 23 M 4.2 4.2 L 6.3 6.3 M 17.7 17.7 L 19.8 19.8 M 1 12 L 4 12 M 20 12 L 23 12 M 4.2 19.8 L 6.3 17.7 M 17.7 6.3 L 19.8 4.2";
+        fill: root.dark ? #64748B : #F59E0B;
+        stroke: root.dark ? #64748B : #D97706;
+        stroke-width: 1.6px;
+    }
+
+    // Crescent moon icon (right)
+    Path {
+        x: 43px;
+        y: 8px;
+        width: 16px;
+        height: 16px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M 21 12.8 A 9 9 0 1 1 11.2 3 A 7 7 0 0 0 21 12.8 Z";
+        fill: root.dark ? #F8FAFC : #94A3B8;
+        stroke: root.dark ? #E2E8F0 : #64748B;
+        stroke-width: 1.2px;
+    }
+
+    // Sliding knob
+    Rectangle {
+        x: root.dark ? 38px : 4px;
+        y: 4px;
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: root.dark ? #0F172A : #FFFFFF;
+        border-width: 1.2px;
+        border-color: root.dark ? #64748B : #94A3B8;
+        animate x { duration: 150ms; easing: ease-in-out; }
+
+        // Mini icon inside thumb for clear visual feedback
+        if !root.dark: Rectangle {
+            x: 7px;
+            y: 7px;
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: #F59E0B;
+        }
+
+        if root.dark: Path {
+            x: 6px;
+            y: 6px;
+            width: 12px;
+            height: 12px;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: "M 20 13 A 8 8 0 1 1 11 4 A 6 6 0 0 0 20 13 Z";
+            fill: #FDE047;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(!root.dark); }
+    }
+}
+
+// Label + value row used for numeric steppers (workers 1..=16, stale days 3..=5).
+component StepperRow inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> dark: false;
+    in property <int> value: 0;
+    in property <int> min-value: 0;
+    in property <int> max-value: 100;
+    callback value-changed(int);
+
+    height: 40px;
+    background: transparent;
+
+    Text {
+        x: 0px;
+        width: parent.width - 96px;
+        height: parent.height;
+        text: root.label;
+        font-size: 12.5px;
+        font-weight: 500;
+        color: AppTheme.text;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    HorizontalLayout {
+        x: parent.width - 92px;
+        y: 4px;
+        width: 92px;
+        height: 32px;
+        spacing: 6px;
+
+        Rectangle {
+            width: 32px;
+            border-radius: 8px;
+            border-width: 1.2px;
+            border-color: AppTheme.border;
+            background: root.value <= root.min-value ? (root.dark ? #1E293B : #F2F4F3)
+                      : (dec-touch.pressed ? (root.dark ? #334155 : #EEEEEE) : (root.dark ? #0F172A : #FFFFFF));
+
+            Text {
+                text: "-";
+                font-size: 16px;
+                font-weight: 700;
+                color: root.value <= root.min-value ? #64748B : (root.dark ? #F8FAFC : #111111);
+                width: parent.width;
+                height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            dec-touch := TouchArea {
+                enabled: root.value > root.min-value;
+                mouse-cursor: pointer;
+                clicked => { root.value-changed(root.value - 1); }
+            }
+        }
+
+        Rectangle {
+            width: 28px;
+            border-radius: 8px;
+            background: root.dark ? #1E293B : #F2F4F3;
+
+            Text {
+                text: root.value;
+                font-size: 12.5px;
+                font-weight: 700;
+                color: root.dark ? #F8FAFC : #111111;
+                width: parent.width;
+                height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        Rectangle {
+            width: 32px;
+            border-radius: 8px;
+            border-width: 1.2px;
+            border-color: AppTheme.border;
+            background: root.value >= root.max-value ? (root.dark ? #1E293B : #F2F4F3)
+                      : (inc-touch.pressed ? (root.dark ? #334155 : #EEEEEE) : (root.dark ? #0F172A : #FFFFFF));
+
+            Text {
+                text: "+";
+                font-size: 16px;
+                font-weight: 700;
+                color: root.value >= root.max-value ? #64748B : (root.dark ? #F8FAFC : #111111);
+                width: parent.width;
+                height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            inc-touch := TouchArea {
+                enabled: root.value < root.max-value;
+                mouse-cursor: pointer;
+                clicked => { root.value-changed(root.value + 1); }
+            }
+        }
+    }
+}
+
+export component SettingsScreen inherits Rectangle {
+    in property <bool> theme-dark: false;
+    in property <bool> show-grid: false;
+    in property <int> jpeg-quality: 95;
+    in property <int> max-export-workers: 4;
+    in property <int> ram-queue: 2;
+    in property <int> in-processing-queue: 2;
+    in property <string> gpu-backend-label: "Detecting...";
+    in property <string> cpu-backend-label: "Detecting...";
+    in property <int> stale-days: 3;
+    in property <string> default-denoising: "Average";
+    in property <string> default-alignment: "No Alignment";
+    in property <[DropdownOption]> denoising-options: [];
+    in property <[DropdownOption]> alignment-options: [];
+    in-out property <bool> denoising-dropdown-open: false;
+    in-out property <bool> alignment-dropdown-open: false;
+
+    callback back-clicked();
+    callback theme-toggled(bool);
+    callback grid-toggled(bool);
+    callback jpeg-quality-changed(int);
+    callback worker-count-changed(int);
+    callback ram-queue-changed(int);
+    callback in-processing-queue-changed(int);
+    callback stale-days-changed(int);
+    callback default-denoising-changed(string);
+    callback default-alignment-changed(string);
+
+    background: AppTheme.bg;
+
+    VerticalLayout {
+        spacing: 0px;
+
+        // Top bar: Back + title
+        Rectangle {
+            height: 48px;
+            background: AppTheme.bg;
+
+            Text {
+                text: "Settings";
+                font-size: 15px;
+                font-weight: 700;
+                color: AppTheme.text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: parent.width;
+                height: parent.height;
+            }
+
+            Rectangle {
+                x: 8px;
+                y: 6px;
+                width: 82px;
+                height: 36px;
+                border-radius: 8px;
+                background: back-touch.pressed ? (root.theme-dark ? #1E293B : #EEEEEE) : transparent;
+
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    spacing: 4px;
+                    alignment: center;
+
+                    VerticalLayout {
+                        alignment: center;
+                        BackIcon {}
+                    }
+
+                    Text {
+                        text: "Back";
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: AppTheme.text;
+                        vertical-alignment: center;
+                    }
+                }
+
+                back-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.back-clicked(); }
+                }
+            }
+
+            Rectangle {
+                x: 0px;
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: AppTheme.divider;
+            }
+        }
+
+        // Scrollable settings content
+        Flickable {
+            vertical-stretch: 1;
+            content-width: parent.width;
+            content-height: settings-content.preferred-height;
+
+            settings-content := VerticalLayout {
+                padding: 14px;
+                spacing: 12px;
+
+                SectionHeader { title: "DISPLAY"; }
+
+                // Theme toggle row (Sun / Moon slider)
+                Rectangle {
+                    height: 44px;
+                    background: transparent;
+
+                    Text {
+                        x: 0px;
+                        width: parent.width - 80px;
+                        height: parent.height;
+                        text: "Theme";
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: AppTheme.text;
+                        vertical-alignment: center;
+                    }
+
+                    ThemeSwitch {
+                        x: parent.width - self.width;
+                        y: (parent.height - self.height) / 2;
+                        dark: root.theme-dark;
+                        toggled(v) => { root.theme-toggled(v); }
+                    }
+                }
+
+                SectionHeader { title: "EXPORT"; }
+
+                // JPEG Quality slider (1..=100) — tap or drag supported
+                Rectangle {
+                    height: 54px;
+                    background: transparent;
+
+                    Text {
+                        x: 0px;
+                        y: 0px;
+                        text: "JPEG Quality";
+                        font-size: 12.5px;
+                        font-weight: 700;
+                        color: AppTheme.text;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle {
+                        x: parent.width - 48px;
+                        y: 0px;
+                        width: 48px;
+                        height: 22px;
+                        border-radius: 6px;
+                        background: AppTheme.surface-alt;
+
+                        Text {
+                            text: root.jpeg-quality + "%";
+                            font-size: 11px;
+                            font-weight: 700;
+                            color: AppTheme.text;
+                            width: parent.width;
+                            height: parent.height;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Rectangle {
+                        x: 0px;
+                        y: 28px;
+                        width: parent.width;
+                        height: 24px;
+                        border-radius: 12px;
+                        background: AppTheme.divider;
+
+                        Rectangle {
+                            x: 0px;
+                            width: Math.max(0px, Math.min(parent.width,
+                                (root.jpeg-quality / 100.0) * parent.width));
+                            height: parent.height;
+                            border-radius: 12px;
+                            background: AppTheme.accent;
+                        }
+
+                        Rectangle {
+                            x: Math.max(0px, Math.min(parent.width - 18px,
+                                (root.jpeg-quality / 100.0) * parent.width - 9px));
+                            y: 3px;
+                            width: 18px;
+                            height: 18px;
+                            border-radius: 9px;
+                            background: #FFFFFF;
+                            border-width: 1.5px;
+                            border-color: #111111;
+                        }
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            moved => {
+                                root.jpeg-quality-changed(Math.max(1, Math.min(100,
+                                    Math.round(self.mouse-x / parent.width * 100))));
+                            }
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down || event.kind == PointerEventKind.up) {
+                                    root.jpeg-quality-changed(Math.max(1, Math.min(100,
+                                        Math.round(self.mouse-x / parent.width * 100))));
+                                }
+                            }
+                        }
+                    }
+                }
+
+                StepperRow {
+                    label: "Max Export Workers";
+                    dark: root.theme-dark;
+                    value: root.max-export-workers;
+                    min-value: 1;
+                    max-value: 16;
+                    value-changed(v) => { root.worker-count-changed(v); }
+                }
+
+                StepperRow {
+                    label: "Recent Project Days";
+                    dark: root.theme-dark;
+                    value: root.stale-days;
+                    min-value: 3;
+                    max-value: 5;
+                    value-changed(v) => { root.stale-days-changed(v); }
+                }
+
+                SectionHeader { title: "PIPELINE & HARDWARE"; }
+
+                StepperRow {
+                    label: "RAM Queue";
+                    dark: root.theme-dark;
+                    value: root.ram-queue;
+                    min-value: 1;
+                    max-value: 4;
+                    value-changed(v) => { root.ram-queue-changed(v); }
+                }
+
+                StepperRow {
+                    label: "In-Processing Queue";
+                    dark: root.theme-dark;
+                    value: root.in-processing-queue;
+                    min-value: 1;
+                    max-value: 4;
+                    value-changed(v) => { root.in-processing-queue-changed(v); }
+                }
+
+                // Read-only detected compute backend rows
+                Rectangle {
+                    height: 44px;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: AppTheme.border;
+                    background: AppTheme.surface-alt;
+
+                    Text {
+                        x: 10px;
+                        y: 6px;
+                        text: "GPU Backend";
+                        font-size: 10.5px;
+                        font-weight: 700;
+                        color: AppTheme.accent;
+                    }
+                    Text {
+                        x: 10px;
+                        y: 22px;
+                        width: parent.width - 20px;
+                        text: root.gpu-backend-label;
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: AppTheme.text;
+                        overflow: elide;
+                    }
+                }
+
+                Rectangle {
+                    height: 44px;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: AppTheme.border;
+                    background: AppTheme.surface-alt;
+
+                    Text {
+                        x: 10px;
+                        y: 6px;
+                        text: "CPU Backend";
+                        font-size: 10.5px;
+                        font-weight: 700;
+                        color: AppTheme.accent;
+                    }
+                    Text {
+                        x: 10px;
+                        y: 22px;
+                        width: parent.width - 20px;
+                        text: root.cpu-backend-label;
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: AppTheme.text;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+    }
+}

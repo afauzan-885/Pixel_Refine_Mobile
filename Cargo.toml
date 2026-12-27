@@ -5,14 +5,46 @@ edition = "2021"
 license = "MIT"
 description = "Pixel Refine Mobile rebuilt from scratch on slint_framework"
 
+[lib]
+name = "pixel_refine_mobile"
+crate-type = ["lib", "cdylib"]
+
 [dependencies]
-slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "renderer-femtovg"] }
 slint-framework-theme = { path = "../slint_framework/crates/theme" }
 slint-framework-domain = { path = "../slint_framework/crates/domain" }
 slint-framework-components = { path = "../slint_framework/crates/components" }
 slint-framework-facade = { path = "../slint_framework/crates/facade" }
 enhance-stack-core = { path = "crates/enhance_stack_core" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "renderer-femtovg"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-android-activity-06", "renderer-femtovg", "renderer-software"] }
+jni = "0.21"
+ndk-context = "0.1"
+
+[package.metadata.android]
+package = "com.pixelrefine.mobile"
+apk_name = "PixelRefineMobile"
+android_version_name = "0.1.0"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 29
+target_sdk_version = 35
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.READ_MEDIA_IMAGES"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.READ_EXTERNAL_STORAGE"
+max_sdk_version = 32
+
+[package.metadata.android.application]
+label = "Pixel Refine Mobile"
+extract_native_libs = false
 
 [build-dependencies]
 slint-build = "1.19"

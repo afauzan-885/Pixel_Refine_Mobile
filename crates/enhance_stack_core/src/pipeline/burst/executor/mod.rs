@@ -4,4 +4,7 @@
 
 pub mod run;
 
-pub use run::{run_gpu_resident_pipeline, ResidentPipelineConfig, ResidentPipelineOutput};
+pub use run::{
+    run_gpu_resident_pipeline, run_in_memory_average_pipeline, ResidentPipelineConfig,
+    ResidentPipelineOutput,
+};

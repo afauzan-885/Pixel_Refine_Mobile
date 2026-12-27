@@ -36,8 +36,8 @@ def _target_id_for_suffix(suffix: str) -> str:
         "cpu": "cpu_x86_64_windows" if os.name == "nt" else "cpu_x86_64_linux",
         "cuda": "cuda_x86_64_windows_nvidia" if os.name == "nt" else "cuda_arm64_linux_nvidia",
         "vulkan": "vulkan_x86_64_windows" if os.name == "nt" else "vulkan_x86_64_linux",
-        # [DISABLED non-stable backend] "opengl": "opengl_x86_64_windows" if os.name == "nt" else "opengl_x86_64_linux",
-        # [DISABLED non-stable backend] "directx": "directx_x86_64_windows",
+        "vulkan_arm64_android": "vulkan_arm64_android",
+        "cpu_arm64_android": "cpu_arm64_android",
     }
     return defaults.get(suffix, f"{suffix}_x86_64_windows")
 
@@ -105,10 +105,10 @@ def main():
 
     all_archs = [
         (ti.vulkan, "vulkan"),
+        (ti.vulkan, "vulkan_arm64_android"),
+        (getattr(ti, "cpuArm", None) or ti.cpu, "cpu_arm64_android"),
         (ti.cuda, "cuda"),
         (ti.cpu, "cpu"),
-        # [DISABLED non-stable backend] (ti.opengl, "opengl"),
-        # [DISABLED non-stable backend] (getattr(ti, "directx", None), "directx"),
     ]
     if arch_str == "all":
         archs = [(a, s) for a, s in all_archs if a is not None]

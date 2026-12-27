@@ -152,6 +152,23 @@ pub const SPECS: &[AlgorithmSpec] = &[
         processes: &[],
         output_suffix: Some("average"),
     },
+    AlgorithmSpec {
+        category: "denoising",
+        key: "spatial_fusion",
+        name: "Spatial Fusion",
+        description: "Ghost-reduced spatial similarity fusion (TCM).",
+        aliases: &["SpatialFusion", "Spatial", "Similarity"],
+        runtime_name: "",
+        contexts: PUBLIC_CONTEXTS,
+        resident_route: "spatial_fusion",
+        parameter_keys: &[],
+        parameters: None,
+        owns_alignment: true,
+        weight_source: "similarity",
+        disabled: false,
+        processes: &[],
+        output_suffix: Some("spatial_fusion"),
+    },
 ];
 
 fn token(value: &str) -> String {
@@ -330,14 +347,16 @@ mod tests {
         assert_eq!(align_enabled, vec!["Lucas Kanade"]);
 
         let denoise_opts = get_options("denoising", None, None, true);
-        assert_eq!(denoise_opts.len(), 2);
+        assert_eq!(denoise_opts.len(), 3);
         assert_eq!(denoise_opts[0].0, "No Denoising");
         assert_eq!(denoise_opts[1].0, "Average");
+        assert_eq!(denoise_opts[2].0, "Spatial Fusion");
 
         assert!(has_panel("alignment", "lucas_kanade"));
         assert!(!has_panel("denoising", "average"));
         assert!(!has_panel("denoising", "unknown"));
         assert_eq!(result_suffix("denoising", "Average"), Some("average"));
+        assert_eq!(result_suffix("denoising", "Spatial Fusion"), Some("spatial_fusion"));
         assert_eq!(result_suffix("alignment", "Lucas Kanade"), None);
         assert_eq!(normalize_name("alignment", "lk", None), "Lucas Kanade");
 

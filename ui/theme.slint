@@ -1,0 +1,47 @@
+// Shared Light / Soft-Dark palette across all Pixel Refine Mobile screens.
+// Designed for low eye fatigue: warm charcoal surfaces, zero pure black/white
+// glare, and clear border/text contrast on every interactive component.
+export global AppTheme {
+    in-out property <bool> dark: false;
+
+    // Core surfaces
+    out property <color> bg: dark ? #16181D : #FFFFFF;
+    out property <color> surface: dark ? #1F232B : #FFFFFF;
+    out property <color> surface-alt: dark ? #282D37 : #F2F4F3;
+    out property <color> surface-pressed: dark ? #323846 : #E8ECEB;
+    out property <color> strip: dark ? #1B292E : #9FE9ED;
+    out property <color> strip-alt: dark ? #182226 : #DCF4F6;
+    out property <color> viewer: dark ? #15191F : #EBF1F2;
+    out property <color> bottom-bar: dark ? #1B2028 : #F7FAFB;
+    out property <color> bottom-bar-border: dark ? #2E3542 : #E2E9EB;
+
+    // Borders & dividers
+    out property <color> border: dark ? #3D4554 : #111111;
+    out property <color> border-subtle: dark ? #313846 : #D5DBDB;
+    out property <color> divider: dark ? #2E3542 : #E8ECEB;
+
+    // Typography
+    out property <color> text: dark ? #E8ECF2 : #111111;
+    out property <color> text-muted: dark ? #A0AAB8 : #4A5560;
+    out property <color> text-on-viewer: dark ? #DCE8E6 : #0B3A36;
+    out property <color> text-on-viewer-muted: dark ? #9EB5B2 : #165B54;
+
+    // Brand & semantic accents
+    out property <color> accent: dark ? #2EC4B6 : #33E6CC;
+    out property <color> accent-pressed: dark ? #24A397 : #26CEB6;
+    out property <color> accent-text: dark ? #0B2022 : #0B3A36;
+    out property <color> start-bg: dark ? #34C77B : #64F27F;
+    out property <color> start-hover: dark ? #45D48A : #78F791;
+    out property <color> start-pressed: dark ? #29A866 : #4AD968;
+    out property <color> start-text: dark ? #092416 : #083313;
+    out property <color> danger: dark ? #E5635D : #E74C3C;
+    out property <color> danger-pressed: dark ? #C94E49 : #B71C1C;
+
+    // Badges & empty-state accents
+    out property <color> badge-bg: dark ? #294235 : #B8FF8F;
+    out property <color> badge-text: dark ? #B3F2C4 : #17330A;
+    out property <color> peach-bg: dark ? #362826 : #FDE6DA;
+    out property <color> peach-pressed: dark ? #453330 : #F2D3C6;
+    out property <color> peach-border: dark ? #B57B6E : #C77474;
+    out property <color> peach-icon: dark ? #E3A79A : #9E5E4E;
+}

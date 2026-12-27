@@ -1,9 +1,12 @@
-import { TopBar, CustomDropdown, DropdownOption } from "components.slint";
+import { TopBar, CustomDropdown, DropdownOption, FilmstripItem, ThumbnailFilmstrip } from "components.slint";
+import { AppTheme } from "theme.slint";
 
 export struct EditorBatchCard {
     id: int,
     name: string,
     algo-badge: string,
+    thumbnail: image,
+    has-thumbnail: bool,
     selected: bool,
     active: bool,
 }
@@ -13,7 +16,7 @@ component ViewerPill inherits Rectangle {
     in property <bool> interactive: false;
     callback clicked();
 
-    width: Math.max(72px, pill-lbl.preferred-width + 24px);
+    width: Math.max(68px, pill-lbl.preferred-width + 22px);
     height: 30px;
     border-radius: 6px;
     background: root.interactive && pill-touch.pressed ? #26CEB6
@@ -21,11 +24,11 @@ component ViewerPill inherits Rectangle {
 
     pill-lbl := Text {
         text: root.label;
-        color: #0B3A36;
-        font-size: 12px;
+        color: AppTheme.text-on-viewer;
+        font-size: 11px;
         font-weight: 700;
-        width: parent.width;
         height: parent.height;
+        x: (parent.width - self.width) / 2;
         vertical-alignment: center;
         horizontal-alignment: center;
     }
@@ -54,16 +57,16 @@ component BottomNavItem inherits Rectangle {
             alignment: center;
 
             Rectangle {
-                width: 34px;
+                width: 44px;
                 height: 24px;
                 border-radius: 12px;
-                background: root.active ? #8CE0EC : transparent;
+                background: root.active ? AppTheme.accent : transparent;
 
                 Text {
                     text: root.glyph;
                     color: root.active ? #083B44 : #2D5A62;
-                    font-size: 14px;
-                    font-weight: root.active ? 700 : 500;
+                    font-size: 12px;
+                    font-weight: root.active ? 700 : 600;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -88,6 +91,10 @@ component BottomNavItem inherits Rectangle {
 export component EditorScreen inherits Rectangle {
     in property <[EditorBatchCard]> batch-cards: [];
     in property <image> preview-image;
+    in property <image> compare-image;
+    in property <bool> compare-enabled: false;
+    in property <int> compare-mode: 0; // 0=Off, 1=SideBySide, 2=Slider, 3=Toggle
+    in-out property <float> compare-split: 0.5;
     in property <string> filename: "IMG_001";
     in property <bool> has-images: false;
     in property <string> image-count-label: "0 Images";
@@ -95,13 +102,23 @@ export component EditorScreen inherits Rectangle {
     in property <string> alignment-label: "No Alignment";
     in property <string> status-text: "Ready";
     in property <int> progress-percent: 0;
+    in property <bool> is-processing: false;
     in-out property <int> active-bottom-tab: 0;
 
     // Custom dropdown models & open state (0 = closed, 1 = images, 2 = denoising, 3 = alignment)
+    in-out property <bool> show-status-tooltip: false;
+    in-out property <bool> is-loading-preview: false;
+    in-out property <int> preview-load-percent: 0;
+    in-out property <string> preview-load-label: "Loading RAW...";
     in-out property <int> open-dropdown: 0;
+    in-out property <float> viewer-zoom: 1.0;
+    in-out property <length> viewer-pan-x: 0px;
+    in-out property <length> viewer-pan-y: 0px;
     in property <[DropdownOption]> image-options: [];
     in property <[DropdownOption]> denoising-options: [];
     in property <[DropdownOption]> alignment-options: [];
+    in property <[FilmstripItem]> filmstrip-items: [];
+    in property <int> selected-image-count: 0;
 
     callback back-clicked();
     callback export-clicked();
@@ -112,11 +129,19 @@ export component EditorScreen inherits Rectangle {
     callback denoising-selected(string);
     callback alignment-selected(string);
     callback reference-image-selected(string);
+    callback image-delete-clicked(string);
+    callback image-long-press(string);
     callback add-images-clicked();
     callback bottom-tab-clicked(int);
     callback start-clicked();
+    callback compare-mode-changed(int);
+    callback compare-split-changed(float);
+    callback delete-batch-clicked(int); // -1 == delete all selected
+    callback delete-confirmed(int);
+    in-out property <bool> show-delete-confirm: false;
+    in-out property <int> delete-target-id: -1;
 
-    background: #FFFFFF;
+    background: AppTheme.bg;
 
     VerticalLayout {
         width: 100%;
@@ -129,10 +154,16 @@ export component EditorScreen inherits Rectangle {
             export-clicked => { root.export-clicked(); }
         }
 
-        // Horizontal Batch Strip
+        // Subtle 3px gray gap separating TopBar from the white batch strip
+        Rectangle {
+            height: 3px;
+            background: #E4E8E9;
+        }
+
+        // Horizontal Batch Strip (matches TopBar white background)
         Rectangle {
             height: 112px;
-            background: #F4F4F4;
+            background: AppTheme.bg;
 
             Flickable {
                 width: 100%;
@@ -153,9 +184,9 @@ export component EditorScreen inherits Rectangle {
                         width: 82px;
                         height: 92px;
                         border-radius: 12px;
-                        background: new-touch.pressed ? #FDE7D9 : #FFFFFF;
+                        background: new-touch.pressed ? AppTheme.peach-pressed : AppTheme.surface;
                         border-width: 1px;
-                        border-color: #E2E2E2;
+                        border-color: AppTheme.border;
 
                         VerticalLayout {
                             padding: 6px;
@@ -169,16 +200,16 @@ export component EditorScreen inherits Rectangle {
                                     width: 48px;
                                     height: 42px;
                                     border-radius: 8px;
-                                    background: #FDE6DA;
+                                    background: AppTheme.peach-bg;
                                     border-width: 2px;
-                                    border-color: #C77474;
+                                    border-color: AppTheme.peach-border;
 
                                     // Horizontal bar of '+'
                                     Rectangle {
                                         width: 22px;
                                         height: 3.5px;
                                         border-radius: 1.75px;
-                                        background: #C77474;
+                                        background: AppTheme.peach-border;
                                         x: (parent.width - self.width) / 2;
                                         y: (parent.height - self.height) / 2;
                                     }
@@ -188,7 +219,7 @@ export component EditorScreen inherits Rectangle {
                                         width: 3.5px;
                                         height: 22px;
                                         border-radius: 1.75px;
-                                        background: #C77474;
+                                        background: AppTheme.peach-border;
                                         x: (parent.width - self.width) / 2;
                                         y: (parent.height - self.height) / 2;
                                     }
@@ -216,7 +247,7 @@ export component EditorScreen inherits Rectangle {
                         width: 88px;
                         height: 92px;
                         border-radius: 10px;
-                        background: card.active ? #F0FFF5 : #FFFFFF;
+                        background: card.active ? AppTheme.badge-bg : AppTheme.surface;
                         border-width: card.active ? 2.2px : 1.5px;
                         border-color: card.active ? #2ECC71 : #111111;
                         opacity: card.active ? 1.0 : 0.55;
@@ -235,7 +266,7 @@ export component EditorScreen inherits Rectangle {
                             width: strip-badge.preferred-width + 10px;
                             height: 20px;
                             border-radius: 5px;
-                            background: #B8FF8F;
+                            background: AppTheme.badge-bg;
 
                             strip-badge := Text {
                                 text: card.algo-badge;
@@ -249,8 +280,26 @@ export component EditorScreen inherits Rectangle {
                             }
                         }
 
-                        // Center icon placeholder
-                        Rectangle {
+                        // Reference image thumbnail when available; compact placeholder otherwise
+                        if card.has-thumbnail: Rectangle {
+                            width: 48px;
+                            height: 38px;
+                            x: (parent.width - self.width) / 2;
+                            y: 28px;
+                            border-radius: 6px;
+                            clip: true;
+                            border-width: 1px;
+                            border-color: card.active ? #2ECC71 : AppTheme.border;
+
+                            Image {
+                                width: 100%;
+                                height: 100%;
+                                source: card.thumbnail;
+                                image-fit: cover;
+                            }
+                        }
+
+                        if !card.has-thumbnail: Rectangle {
                             width: 36px;
                             height: 30px;
                             x: (parent.width - self.width) / 2;
@@ -300,7 +349,7 @@ export component EditorScreen inherits Rectangle {
         // Main Viewer / Display Panel
         Rectangle {
             vertical-stretch: 1;
-            background: #99FFE6;
+            background: AppTheme.viewer;
             clip: true;
 
             // Backdrop tap area BEHIND empty '+' button & pills so clicks never get swallowed!
@@ -329,9 +378,9 @@ export component EditorScreen inherits Rectangle {
                             width: 84px;
                             height: 84px;
                             border-radius: 20px;
-                            background: empty-add-ta.pressed ? #F2D3C6 : #FDE6DA;
+                            background: empty-add-ta.pressed ? AppTheme.peach-pressed : AppTheme.peach-bg;
                             border-width: 2.5px;
-                            border-color: #C77474;
+                            border-color: AppTheme.peach-border;
 
                             Rectangle {
                                 x: (parent.width - 34px) / 2;
@@ -339,7 +388,7 @@ export component EditorScreen inherits Rectangle {
                                 width: 34px;
                                 height: 5px;
                                 border-radius: 2.5px;
-                                background: #C77474;
+                                background: AppTheme.peach-border;
                             }
                             Rectangle {
                                 x: (parent.width - 5px) / 2;
@@ -347,7 +396,7 @@ export component EditorScreen inherits Rectangle {
                                 width: 5px;
                                 height: 34px;
                                 border-radius: 2.5px;
-                                background: #C77474;
+                                background: AppTheme.peach-border;
                             }
 
                             empty-add-ta := TouchArea {
@@ -359,7 +408,7 @@ export component EditorScreen inherits Rectangle {
 
                     Text {
                         text: "Tidak ada gambar yang ditampilkan";
-                        color: #0B3A36;
+                        color: AppTheme.text-on-viewer;
                         font-size: 14px;
                         font-weight: 700;
                         horizontal-alignment: center;
@@ -368,7 +417,7 @@ export component EditorScreen inherits Rectangle {
 
                     Text {
                         text: "Ketuk + untuk memilih gambar dari galeri";
-                        color: #165B54;
+                        color: AppTheme.text-on-viewer-muted;
                         font-size: 11.5px;
                         horizontal-alignment: center;
                         wrap: word-wrap;
@@ -376,22 +425,318 @@ export component EditorScreen inherits Rectangle {
                 }
             }
 
-            // Optional centered preview image when batch has images
-            if root.has-images && root.preview-image.width > 0: Image {
+            // Zoomable preview image when batch has images (compare-mode == 0)
+            if root.has-images && root.preview-image.width > 0 && root.compare-mode == 0: Rectangle {
                 width: 100%;
                 height: 100%;
-                source: root.preview-image;
-                image-fit: contain;
+                clip: true;
+
+                Image {
+                    width: parent.width * root.viewer-zoom;
+                    height: parent.height * root.viewer-zoom;
+                    x: (parent.width - self.width) / 2 + root.viewer-pan-x;
+                    y: (parent.height - self.height) / 2 + root.viewer-pan-y;
+                    source: root.preview-image;
+                    image-fit: contain;
+                }
+
+                TouchArea {
+                    private property <length> start-x: 0px;
+                    private property <length> start-y: 0px;
+                    private property <length> base-pan-x: 0px;
+                    private property <length> base-pan-y: 0px;
+                    moved => {
+                        if (self.pressed && root.viewer-zoom > 1.01) {
+                            root.viewer-pan-x = self.base-pan-x + (self.mouse-x - self.start-x);
+                            root.viewer-pan-y = self.base-pan-y + (self.mouse-y - self.start-y);
+                        }
+                    }
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down) {
+                            self.start-x = self.mouse-x;
+                            self.start-y = self.mouse-y;
+                            self.base-pan-x = root.viewer-pan-x;
+                            self.base-pan-y = root.viewer-pan-y;
+                        }
+                    }
+                    double-clicked => {
+                        if (root.viewer-zoom > 1.1) {
+                            root.viewer-zoom = 1.0;
+                            root.viewer-pan-x = 0px;
+                            root.viewer-pan-y = 0px;
+                        } else {
+                            root.viewer-zoom = 2.5;
+                        }
+                    }
+                }
             }
 
-            // Placeholder emblem when batch has images but no decoded preview yet
-            if root.has-images && root.preview-image.width == 0: Rectangle {
+            // Side-by-side compare: processed left, original right (synchronized zoom & pan)
+            if root.has-images && root.compare-mode == 1: HorizontalLayout {
+                spacing: 2px;
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    Image {
+                        width: parent.width * root.viewer-zoom;
+                        height: parent.height * root.viewer-zoom;
+                        x: (parent.width - self.width) / 2 + root.viewer-pan-x;
+                        y: (parent.height - self.height) / 2 + root.viewer-pan-y;
+                        source: root.preview-image;
+                        image-fit: contain;
+                    }
+                }
+                Rectangle {
+                    width: 2px;
+                    background: #FFFFFF;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    Image {
+                        width: parent.width * root.viewer-zoom;
+                        height: parent.height * root.viewer-zoom;
+                        x: (parent.width - self.width) / 2 + root.viewer-pan-x;
+                        y: (parent.height - self.height) / 2 + root.viewer-pan-y;
+                        source: root.compare-image.width > 0 ? root.compare-image : root.preview-image;
+                        image-fit: contain;
+                    }
+                }
+            }
+
+            // Desktop-parity Slider compare: full-width wipe mask + draggable 2px white divider handle
+            if root.has-images && root.compare-mode == 2: slider-box := Rectangle {
+                private property <length> full-w: self.width;
+                private property <length> full-h: self.height;
+
+                width: 100%;
+                height: 100%;
+                clip: true;
+
+                // Right layer (After / Processed Result)
+                Image {
+                    width: slider-box.full-w * root.viewer-zoom;
+                    height: slider-box.full-h * root.viewer-zoom;
+                    x: (slider-box.full-w - self.width) / 2 + root.viewer-pan-x;
+                    y: (slider-box.full-h - self.height) / 2 + root.viewer-pan-y;
+                    source: root.preview-image;
+                    image-fit: contain;
+                }
+
+                // Left layer (Before / Original) clipped at compare-split, keeping full image geometry
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: slider-box.full-w * root.compare-split;
+                    height: slider-box.full-h;
+                    clip: true;
+
+                    Image {
+                        width: slider-box.full-w * root.viewer-zoom;
+                        height: slider-box.full-h * root.viewer-zoom;
+                        x: (slider-box.full-w - self.width) / 2 + root.viewer-pan-x;
+                        y: (slider-box.full-h - self.height) / 2 + root.viewer-pan-y;
+                        source: root.compare-image.width > 0 ? root.compare-image : root.preview-image;
+                        image-fit: contain;
+                    }
+                }
+
+                // 2px white divider line (matches desktop comparison.py)
+                Rectangle {
+                    x: parent.full-w * root.compare-split - 1px;
+                    y: 0px;
+                    width: 2px;
+                    height: parent.full-h;
+                    background: #FFFFFF;
+                }
+
+                // Crisp vector double-arrow handle centered on divider
+                handle-knob := Rectangle {
+                    x: slider-box.full-w * root.compare-split - 18px;
+                    y: (slider-box.full-h - 36px) / 2;
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 18px;
+                    background: #FFFFFF;
+                    border-width: 1.5px;
+                    border-color: #111111;
+                    drop-shadow-blur: 6px;
+                    drop-shadow-color: #00000044;
+
+                    Path {
+                        width: 20px;
+                        height: 14px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        viewbox-x: 0;
+                        viewbox-y: 0;
+                        viewbox-width: 24;
+                        viewbox-height: 16;
+                        commands: "M 9 2 L 2 8 L 9 14 M 15 2 L 22 8 L 15 14";
+                        stroke: #111111;
+                        stroke-width: 2.4px;
+                        fill: transparent;
+                    }
+                }
+
+                // Smart single-touch gesture:
+                // - Touch near the divider line (±32px) -> drag the compare wipe slider!
+                // - Touch anywhere else when zoomed > 100% -> pan BOTH images together!
+                slider-drag := TouchArea {
+                    private property <bool> dragging-divider: false;
+                    private property <length> start-x: 0px;
+                    private property <length> start-y: 0px;
+                    private property <length> base-pan-x: 0px;
+                    private property <length> base-pan-y: 0px;
+
+                    mouse-cursor: self.dragging-divider ? ew-resize : (root.viewer-zoom > 1.01 ? grab : pointer);
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down) {
+                            self.start-x = self.mouse-x;
+                            self.start-y = self.mouse-y;
+                            self.base-pan-x = root.viewer-pan-x;
+                            self.base-pan-y = root.viewer-pan-y;
+                            self.dragging-divider = Math.abs(self.mouse-x - slider-box.full-w * root.compare-split) <= 32px
+                                || root.viewer-zoom <= 1.01;
+                        }
+                    }
+                    moved => {
+                        if (self.pressed) {
+                            if (self.dragging-divider) {
+                                // Update purely locally in Slint during drag (no Rust callback spam / zero ANR!)
+                                root.compare-split = Math.max(0.02, Math.min(0.98,
+                                    self.mouse-x / slider-box.full-w));
+                            } else {
+                                root.viewer-pan-x = self.base-pan-x + (self.mouse-x - self.start-x);
+                                root.viewer-pan-y = self.base-pan-y + (self.mouse-y - self.start-y);
+                            }
+                        }
+                    }
+                    double-clicked => {
+                        if (root.viewer-zoom > 1.1) {
+                            root.viewer-zoom = 1.0;
+                            root.viewer-pan-x = 0px;
+                            root.viewer-pan-y = 0px;
+                        } else {
+                            root.viewer-zoom = 3.0;
+                        }
+                    }
+                }
+            }
+
+            // Toggle compare: tap anywhere to flip between processed & original
+            if root.has-images && root.compare-mode == 3: Rectangle {
+                width: 100%;
+                height: 100%;
+                clip: true;
+
+                Image {
+                    width: parent.width * root.viewer-zoom;
+                    height: parent.height * root.viewer-zoom;
+                    x: (parent.width - self.width) / 2 + root.viewer-pan-x;
+                    y: (parent.height - self.height) / 2 + root.viewer-pan-y;
+                    source: root.compare-enabled ? root.preview-image
+                        : (root.compare-image.width > 0 ? root.compare-image : root.preview-image);
+                    image-fit: contain;
+                }
+
+                TouchArea {
+                    clicked => { root.compare-split-changed(root.compare-enabled ? 0.0 : 1.0); }
+                }
+            }
+
+            // Compact Zoom controls pill (- | 100% | +) centered at bottom of Display Panel
+            if root.has-images && root.preview-image.width > 0: Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: parent.height - self.height - 12px;
+                width: 116px;
+                height: 32px;
+                border-radius: 16px;
+                background: AppTheme.surface;
+                border-width: 1.2px;
+                border-color: AppTheme.border;
+                opacity: 0.94;
+
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    spacing: 2px;
+                    alignment: center;
+
+                    Rectangle {
+                        width: 28px;
+                        height: 32px;
+                        border-radius: 16px;
+                        Text {
+                            text: "-";
+                            font-size: 16px;
+                            font-weight: 700;
+                            color: AppTheme.text;
+                            width: parent.width;
+                            height: parent.height;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            clicked => {
+                                root.viewer-zoom = root.viewer-zoom > 8.0 ? root.viewer-zoom - 2.0
+                                    : (root.viewer-zoom > 3.0 ? root.viewer-zoom - 1.0
+                                    : Math.max(1.0, root.viewer-zoom - 0.5));
+                                if (root.viewer-zoom <= 1.01) {
+                                    root.viewer-zoom = 1.0;
+                                    root.viewer-pan-x = 0px;
+                                    root.viewer-pan-y = 0px;
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        width: 48px;
+                        height: 32px;
+                        text: Math.round(root.viewer-zoom * 100) + "%";
+                        font-size: 11px;
+                        font-weight: 700;
+                        color: AppTheme.text;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle {
+                        width: 28px;
+                        height: 32px;
+                        border-radius: 16px;
+                        Text {
+                            text: "+";
+                            font-size: 16px;
+                            font-weight: 700;
+                            color: AppTheme.text;
+                            width: parent.width;
+                            height: parent.height;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            clicked => {
+                                root.viewer-zoom = Math.min(15.0,
+                                    root.viewer-zoom >= 8.0 ? root.viewer-zoom + 2.0
+                                    : (root.viewer-zoom >= 3.0 ? root.viewer-zoom + 1.0
+                                    : root.viewer-zoom + 0.5));
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Placeholder emblem when batch has images but no decoded preview yet (hidden while loading)
+            if root.has-images && root.preview-image.width == 0 && !root.is-loading-preview: Rectangle {
                 width: 110px;
                 height: 84px;
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
                 border-radius: 14px;
-                background: #7DF2D6;
+                background: AppTheme.strip;
                 border-width: 2px;
                 border-color: #54DCBE;
 
@@ -411,11 +756,6 @@ export component EditorScreen inherits Rectangle {
                 y: 12px;
                 spacing: 6px;
                 alignment: start;
-
-                ViewerPill {
-                    label: root.filename;
-                    interactive: false;
-                }
 
                 Rectangle {
                     width: 34px;
@@ -445,16 +785,103 @@ export component EditorScreen inherits Rectangle {
                         clicked => { root.add-images-clicked(); }
                     }
                 }
+
+                // Soft-red trash pill beside '+': appears ONLY when images are long-press selected.
+                if root.selected-image-count > 0: Rectangle {
+                    width: 34px;
+                    height: 30px;
+                    border-radius: 6px;
+                    background: del-img-ta.pressed ? #DE736E : #F29B97;
+
+                    Path {
+                        width: 14px;
+                        height: 15px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        viewbox-x: 0;
+                        viewbox-y: 0;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: "M 5 7 L 19 7 M 9 7 L 9 4 L 15 4 L 15 7 M 7 7 L 8 20 L 16 20 L 17 7";
+                        stroke: #3F1514;
+                        stroke-width: 2px;
+                        fill: transparent;
+                    }
+
+                    del-img-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.delete-target-id = -1;
+                            root.show-delete-confirm = true;
+                        }
+                    }
+                }
             }
 
-            // Top-right cyan pill: image count dropdown (select reference image!)
-            if root.has-images: ViewerPill {
+            // Top-right: split-compare toggle button + image count dropdown (select reference image)
+            if root.has-images: HorizontalLayout {
                 x: parent.width - self.width - 12px;
                 y: 12px;
-                label: root.image-count-label + " v";
-                interactive: true;
-                clicked => {
-                    root.open-dropdown = root.open-dropdown == 1 ? 0 : 1;
+                spacing: 6px;
+                alignment: end;
+
+                // Split-compare toggle button — only shown after processing finishes
+                // (disabled/hidden during raw preview to prevent accidental taps).
+                if root.compare-enabled: Rectangle {
+                    width: 34px;
+                    height: 30px;
+                    border-radius: 6px;
+                    background: root.compare-mode == 2
+                        ? (cmp-toggle-ta.pressed ? #062825 : #0B3A36)
+                        : (cmp-toggle-ta.pressed ? #26CEB6 : #33E6CC);
+
+                    // Left/right frame + vertical center divider
+                    Rectangle {
+                        x: (parent.width - 16px) / 2;
+                        y: (parent.height - 14px) / 2;
+                        width: 16px;
+                        height: 14px;
+                        border-radius: 2px;
+                        border-width: 1.8px;
+                        border-color: root.compare-mode == 2 ? #33E6CC : #0B3A36;
+                        background: transparent;
+
+                        // Subtle shaded left half when active (Before | After indicator)
+                        Rectangle {
+                            x: 1.5px;
+                            y: 1.5px;
+                            width: (parent.width - 3px) / 2;
+                            height: parent.height - 3px;
+                            background: root.compare-mode == 2 ? #33E6CC44 : transparent;
+                        }
+
+                        // Center vertical divider line
+                        Rectangle {
+                            x: (parent.width - 2px) / 2;
+                            y: -2px;
+                            width: 2px;
+                            height: parent.height + 4px;
+                            border-radius: 1px;
+                            background: root.compare-mode == 2 ? #33E6CC : #0B3A36;
+                        }
+                    }
+
+                    cmp-toggle-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.open-dropdown = 0;
+                            root.compare-mode-changed(root.compare-mode == 2 ? 0 : 2);
+                        }
+                    }
+                }
+
+                // Image list dropdown — hidden in SD mode since ThumbnailFilmstrip replaces it.
+                if root.active-bottom-tab != 1: ViewerPill {
+                    label: root.image-count-label;
+                    interactive: true;
+                    clicked => {
+                        root.open-dropdown = root.open-dropdown == 1 ? 0 : 1;
+                    }
                 }
             }
 
@@ -462,21 +889,74 @@ export component EditorScreen inherits Rectangle {
             ViewerPill {
                 x: 12px;
                 y: parent.height - self.height - 12px;
-                label: root.denoising-label + " v";
+                label: root.denoising-label;
                 interactive: true;
                 clicked => {
                     root.open-dropdown = root.open-dropdown == 2 ? 0 : 2;
                 }
             }
 
-            // Bottom-right cyan pill: alignment algorithm dropdown
-            ViewerPill {
+            // Bottom-right cyan pill: alignment algorithm dropdown (hidden in SD single-frame mode)
+            if root.active-bottom-tab != 1: ViewerPill {
                 x: parent.width - self.width - 12px;
                 y: parent.height - self.height - 12px;
-                label: root.alignment-label + " v";
+                label: root.alignment-label;
                 interactive: true;
                 clicked => {
                     root.open-dropdown = root.open-dropdown == 3 ? 0 : 3;
+                }
+            }
+
+            // Non-blocking loading progress placeholder inside Display Panel (half-res RAW decode)
+            if root.is-loading-preview: Rectangle {
+                width: 210px;
+                height: 76px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: 14px;
+                background: AppTheme.surface;
+                border-width: 1.5px;
+                border-color: AppTheme.border;
+                drop-shadow-blur: 10px;
+                drop-shadow-color: #00000033;
+
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 8px;
+                    alignment: center;
+
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text {
+                            text: root.preview-load-label;
+                            font-size: 11.5px;
+                            font-weight: 600;
+                            color: AppTheme.text;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: root.preview-load-percent + "%";
+                            font-size: 11.5px;
+                            font-weight: 700;
+                            color: AppTheme.accent;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 6px;
+                        border-radius: 3px;
+                        background: AppTheme.surface-alt;
+                        clip: true;
+
+                        Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            height: parent.height;
+                            width: parent.width * Math.max(0.0, Math.min(1.0, root.preview-load-percent / 100.0));
+                            border-radius: 3px;
+                            background: AppTheme.accent;
+                        }
+                    }
                 }
             }
 
@@ -484,12 +964,15 @@ export component EditorScreen inherits Rectangle {
             CustomDropdown {
                 x: parent.width - self.width - 12px;
                 y: 48px;
-                width: 190px;
+                width: 210px;
                 title: "Select Reference Image";
                 max-visible-items: 7;
+                show-item-delete: true;
                 options: root.image-options;
                 open: root.open-dropdown == 1;
                 option-selected(id) => { root.reference-image-selected(id); }
+                item-delete-clicked(id) => { root.image-delete-clicked(id); }
+                item-long-press(id) => { root.image-long-press(id); }
                 dismissed => { root.open-dropdown = 0; }
             }
 
@@ -516,10 +999,17 @@ export component EditorScreen inherits Rectangle {
             }
         }
 
+        // Reusable horizontal thumbnail filmstrip (Single Denoising / SD mode only)
+        if root.active-bottom-tab == 1 && root.has-images: ThumbnailFilmstrip {
+            items: root.filmstrip-items;
+            item-selected(id) => { root.reference-image-selected(id); }
+            item-long-pressed(id) => { root.image-long-press(id); }
+        }
+
         // Process Status Pill Bar Area (constrained strictly left of START FAB like Gambar 4)
         Rectangle {
             height: 50px;
-            background: #FFFFFF;
+            background: AppTheme.bg;
 
             Rectangle {
                 x: 0px;
@@ -528,75 +1018,88 @@ export component EditorScreen inherits Rectangle {
                 height: 36px;
                 border-top-right-radius: 18px;
                 border-bottom-right-radius: 18px;
-                background: #DDDDDD;
+                background: AppTheme.surface-alt;
 
-                HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 14px;
-                    spacing: 8px;
-                    alignment: space-between;
-
-                    HorizontalLayout {
-                        spacing: 8px;
-                        horizontal-stretch: 1;
-
-                        // White circle info icon "i"
-                        VerticalLayout {
-                            alignment: center;
-
-                            Rectangle {
-                                width: 24px;
-                                height: 24px;
-                                border-radius: 12px;
-                                background: #FFFFFF;
-
-                                Text {
-                                    text: "i";
-                                    color: #222222;
-                                    font-size: 13px;
-                                    font-weight: 700;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
-                            }
-                        }
-
-                        Text {
-                            text: root.status-text;
-                            color: #1A1A1A;
-                            font-size: 12.5px;
-                            font-weight: 600;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-                    }
+                // Direct positioning gives status-text 100% of available pill width (no early ellipsis).
+                Rectangle {
+                    x: 8px;
+                    y: 6px;
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 12px;
+                    background: AppTheme.bg;
 
                     Text {
-                        text: root.progress-percent + "%";
-                        color: #1A1A1A;
-                        font-size: 12.5px;
+                        text: "i";
+                        color: AppTheme.text;
+                        font-size: 13px;
                         font-weight: 700;
+                        width: parent.width;
+                        height: parent.height;
+                        horizontal-alignment: center;
                         vertical-alignment: center;
                     }
+                }
+
+                Text {
+                    x: 40px;
+                    y: 0px;
+                    width: parent.width - 96px;
+                    height: parent.height;
+                    text: root.status-text;
+                    color: AppTheme.text;
+                    font-size: 11.5px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Text {
+                    x: parent.width - 52px;
+                    y: 0px;
+                    width: 40px;
+                    height: parent.height;
+                    text: root.progress-percent + "%";
+                    color: AppTheme.text;
+                    font-size: 11.5px;
+                    font-weight: 700;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+
+                // Tap or long-press the status pill to toggle the realtime detail tooltip modal
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.show-status-tooltip = !root.show-status-tooltip; }
                 }
             }
         }
 
-        // Bottom Navigation Bar: MF-Denoise | MF-Super Resolution | HDR
+        // Modern Bottom Navigation Bar: MF-Denoise | S-Denoise | MF-SR | HDR
         Rectangle {
-            height: 62px;
-            background: #C2F0F5;
-            border-width: 1px;
-            border-color: #8FD4DC;
+            height: 64px;
+            background: AppTheme.bottom-bar;
+
+            // Clean 1px top hairline instead of heavy boxed border
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 1px;
+                background: AppTheme.bottom-bar-border;
+            }
 
             HorizontalLayout {
-                padding-right: 112px;
-                spacing: 0px;
+                padding-left: 4px;
+                padding-right: 108px;
+                padding-top: 4px;
+                padding-bottom: 4px;
+                spacing: 2px;
 
                 BottomNavItem {
                     horizontal-stretch: 1;
                     label: "MF-Denoise";
-                    glyph: "D";
+                    glyph: "MD";
                     active: root.active-bottom-tab == 0;
                     clicked => {
                         root.active-bottom-tab = 0;
@@ -604,15 +1107,10 @@ export component EditorScreen inherits Rectangle {
                     }
                 }
 
-                Rectangle {
-                    width: 1.5px;
-                    background: #6F7B7E;
-                }
-
                 BottomNavItem {
                     horizontal-stretch: 1;
-                    label: "MF-SR";
-                    glyph: "SR";
+                    label: "S-Denoise";
+                    glyph: "SD";
                     active: root.active-bottom-tab == 1;
                     clicked => {
                         root.active-bottom-tab = 1;
@@ -620,41 +1118,49 @@ export component EditorScreen inherits Rectangle {
                     }
                 }
 
-                Rectangle {
-                    width: 1.5px;
-                    background: #6F7B7E;
-                }
-
                 BottomNavItem {
                     horizontal-stretch: 1;
-                    label: "HDR";
-                    glyph: "H";
+                    label: "MF-SR";
+                    glyph: "MSR";
                     active: root.active-bottom-tab == 2;
                     clicked => {
                         root.active-bottom-tab = 2;
                         root.bottom-tab-clicked(2);
                     }
                 }
+
+                BottomNavItem {
+                    horizontal-stretch: 1;
+                    label: "HDR";
+                    glyph: "HDR";
+                    active: root.active-bottom-tab == 3;
+                    clicked => {
+                        root.active-bottom-tab = 3;
+                        root.bottom-tab-clicked(3);
+                    }
+                }
             }
         }
     }
 
-    // Floating circular green START button overlapping bottom-right corner
+    // Floating circular START (soft green) / CANCEL (soft red) button overlapping bottom-right corner
     Rectangle {
         width: 96px;
         height: 96px;
         border-radius: 48px;
         x: parent.width - self.width - 12px;
         y: parent.height - self.height - 8px;
-        background: start-touch.pressed ? #4AD968 : (start-touch.has-hover ? #78F791 : #64F27F);
+        background: root.is-processing
+            ? (start-touch.pressed ? #EC6A6A : (start-touch.has-hover ? #FF9E9E : #FF8787))
+            : (start-touch.pressed ? AppTheme.start-pressed : (start-touch.has-hover ? AppTheme.start-hover : AppTheme.start-bg));
         drop-shadow-blur: 10px;
         drop-shadow-offset-y: 3px;
         drop-shadow-color: #00000033;
 
         Text {
-            text: "START";
-            color: #083313;
-            font-size: 18px;
+            text: root.is-processing ? "CANCEL" : "START";
+            color: root.is-processing ? #5A1212 : AppTheme.start-text;
+            font-size: root.is-processing ? 15px : 18px;
             font-weight: 800;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -663,6 +1169,183 @@ export component EditorScreen inherits Rectangle {
         start-touch := TouchArea {
             mouse-cursor: pointer;
             clicked => { root.start-clicked(); }
+        }
+    }
+
+    // Realtime status detail tooltip modal (appears directly above the status pill)
+    if root.show-status-tooltip: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+
+        TouchArea {
+            clicked => { root.show-status-tooltip = false; }
+        }
+
+        Rectangle {
+            x: 12px;
+            y: parent.height - self.height - 128px;
+            width: Math.min(parent.width - 24px, 340px);
+            height: Math.max(76px, tooltip-content.preferred-height + 30px);
+            border-radius: 14px;
+            background: AppTheme.surface;
+            border-width: 1.5px;
+            border-color: AppTheme.border;
+            drop-shadow-blur: 14px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: #00000055;
+
+            TouchArea { /* absorb taps inside tooltip */ }
+
+            tooltip-content := VerticalLayout {
+                x: 14px;
+                y: 12px;
+                width: parent.width - 28px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    height: 20px;
+                    Text {
+                        text: "Status Detail (" + root.progress-percent + "%)";
+                        font-size: 12px;
+                        font-weight: 700;
+                        color: AppTheme.accent;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        width: 24px;
+                        height: 20px;
+                        Text {
+                            text: "×";
+                            font-size: 16px;
+                            font-weight: 700;
+                            color: AppTheme.text-muted;
+                            width: parent.width;
+                            height: parent.height;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            clicked => { root.show-status-tooltip = false; }
+                        }
+                    }
+                }
+
+                Text {
+                    text: root.status-text;
+                    font-size: 12px;
+                    color: AppTheme.text;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+
+    // Delete confirmation modal (same style as the Project Hub modal)
+    if root.show-delete-confirm: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: #00000070;
+
+        TouchArea {
+            clicked => { root.show-delete-confirm = false; }
+        }
+
+        Rectangle {
+            width: Math.min(320px, parent.width - 40px);
+            height: 174px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 14px;
+            background: AppTheme.bg;
+            border-width: 1.5px;
+            border-color: #111111;
+
+            // Block clicks from falling through to backdrop
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                alignment: space-between;
+
+                VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: "Hapus Gambar?";
+                        font-size: 16px;
+                        font-weight: 700;
+                        color: #111111;
+                    }
+                    Text {
+                        text: "Apakah Anda yakin ingin menghapus gambar dari batch ini secara permanen?";
+                        font-size: 12.5px;
+                        color: #4A5557;
+                        wrap: word-wrap;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+
+                    Rectangle {
+                        width: 78px;
+                        height: 36px;
+                        border-radius: 8px;
+                        background: AppTheme.surface-alt;
+                        border-width: 1px;
+                        border-color: AppTheme.border-subtle;
+
+                        Text {
+                            text: "Batal";
+                            font-size: 12.5px;
+                            font-weight: 600;
+                            color: #111111;
+                            width: parent.width;
+                            height: parent.height;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.show-delete-confirm = false; }
+                        }
+                    }
+
+                    Rectangle {
+                        width: 92px;
+                        height: 36px;
+                        border-radius: 8px;
+                        background: confirm-del-img-ta.pressed ? #B71C1C : #E74C3C;
+
+                        Text {
+                            text: "Hapus";
+                            font-size: 12.5px;
+                            font-weight: 700;
+                            color: #FFFFFF;
+                            width: parent.width;
+                            height: parent.height;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        confirm-del-img-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.show-delete-confirm = false;
+                                root.delete-confirmed(root.delete-target-id);
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

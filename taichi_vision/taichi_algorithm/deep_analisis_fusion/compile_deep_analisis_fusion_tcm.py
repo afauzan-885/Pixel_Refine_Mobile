@@ -40,15 +40,19 @@ ASSETS_DIR = project_root / "taichi_vision" / "taichi_algorithm" / "aot_tcm"
 def _target_id_for_suffix(suffix: str) -> str:
     defaults = {
         "cpu": "cpu_x86_64_windows" if os.name == "nt" else "cpu_x86_64_linux",
+        "cpuarm": "cpu_arm64_android",
+        "cpu_arm64_android": "cpu_arm64_android",
         "cuda": "cuda_x86_64_windows_nvidia" if os.name == "nt" else "cuda_arm64_linux_nvidia",
         "vulkan": "vulkan_x86_64_windows" if os.name == "nt" else "vulkan_x86_64_linux",
+        "vulkan_arm64_android": "vulkan_arm64_android",
         # [DISABLED non-stable backend] "opengl": "opengl_x86_64_windows" if os.name == "nt" else "opengl_x86_64_linux",
         # [DISABLED non-stable backend] "directx": "directx_x86_64_windows",
     }
     return defaults.get(suffix, f"{suffix}_x86_64_windows")
 
 
-def compile_deep_analisis_fusion(arch, save_path: Path):
+def compile_deep_analisis_fusion(arch, save_path):
+    save_path = Path(save_path)
     print(f"\n>>> Compiling Deep Analysis Fusion AOT for: {arch} -> {save_path}")
     ti.init(arch=arch, offline_cache=False)
     module = ti.aot.Module(arch)
@@ -219,6 +223,7 @@ def main():
         (ti.vulkan, "vulkan"),
         (ti.cuda, "cuda"),
         (ti.cpu, "cpu"),
+        (getattr(ti, "cpuArm", None), "cpu_arm64_android"),
         # [DISABLED non-stable backend] (ti.opengl, "opengl"),
         # [DISABLED non-stable backend] (getattr(ti, "directx", None), "directx"),
     ]

@@ -1,5 +1,6 @@
 import { BackIcon, CloseIcon, FolderIcon, HourglassIcon, PlayIcon, SectionHeader, SlidersIcon } from "components.slint";
 import { EditAlgorithmPanel } from "edit_algorithm.slint";
+import { AppTheme } from "theme.slint";
 
 export struct ExportQueueItem {
     id: int,
@@ -65,7 +66,7 @@ component QueueCard inherits Rectangle {
                 border-radius: 6px;
                 background: root.item.checked ? #74F286 : #FFFFFF;
                 border-width: 1.6px;
-                border-color: #111111;
+                border-color: AppTheme.border;
 
                 if root.item.checked: Path {
                     width: 100%;
@@ -207,7 +208,7 @@ export component ExportScreen inherits Rectangle {
     callback edit-algorithm-applied();
     callback start-process-clicked();
 
-    background: #FFFFFF;
+    background: AppTheme.bg;
 
     VerticalLayout {
         spacing: 0px;
@@ -215,7 +216,7 @@ export component ExportScreen inherits Rectangle {
         // Top Header: Back | Batch Process | X
         Rectangle {
             height: 54px;
-            background: #FFFFFF;
+            background: AppTheme.bg;
 
             Rectangle {
                 x: 10px;
@@ -320,7 +321,7 @@ export component ExportScreen inherits Rectangle {
                 horizontal-stretch: 1;
                 height: 40px;
                 border-radius: 10px;
-                background: #FFFFFF;
+                background: AppTheme.bg;
                 border-width: 1.4px;
                 border-color: #C8D2D4;
 
@@ -343,7 +344,7 @@ export component ExportScreen inherits Rectangle {
                 border-radius: 10px;
                 background: sel-ta.pressed ? #AEE7EE : #C9F3F8;
                 border-width: 1.4px;
-                border-color: #111111;
+                border-color: AppTheme.border;
 
                 HorizontalLayout {
                     spacing: 6px;
@@ -466,7 +467,7 @@ export component ExportScreen inherits Rectangle {
             Rectangle {
                 height: 62px;
                 border-radius: 12px;
-                background: #FFFFFF;
+                background: AppTheme.bg;
                 border-width: 1.2px;
                 border-color: #DCE2E2;
 
@@ -529,7 +530,7 @@ export component ExportScreen inherits Rectangle {
                 border-radius: 10px;
                 background: edit-ta.pressed ? #F0F3F3 : #FFFFFF;
                 border-width: 1.4px;
-                border-color: #111111;
+                border-color: AppTheme.border;
 
                 HorizontalLayout {
                     spacing: 7px;
@@ -568,7 +569,7 @@ export component ExportScreen inherits Rectangle {
                     ? (start-ta.pressed ? #B71C1C : #E74C3C)
                     : (start-ta.pressed ? #4ED465 : #65E87B);
                 border-width: 1.5px;
-                border-color: #111111;
+                border-color: AppTheme.border;
 
                 HorizontalLayout {
                     spacing: 8px;

@@ -16659,12 +16659,7 @@ def warp_apap(*args, **kwargs):
     return warp_apap_aot(*args, **kwargs)
 
 
-# FusionNet's local candidate ranking uses the target-qualified AOT loader and
-# is exposed through the compatibility facade at taichi_vision.taichi_aot.
-from taichi_vision.taichi_algorithm.denoising.multi_patch_aot import (
-    compose_multi_patch_dense_flow_aot as compose_multi_patch_dense_flow,
-    select_multi_patch_topk_aot as select_multi_patch_topk,
-)
+
 
 
 # =============================================================================

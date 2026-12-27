@@ -21,24 +21,36 @@ This project aims to **bridge the gap** between professional cameras (DSLR/Mirro
 |--------------|---------------|
 | **JPG / JPEG** | ✅ Supported |
 | **PNG** | ✅ Supported |
-| **RAW (DNG)** | 🚧 In Progress |
-| **TIFF** | 🚧 In Progress |
+| **RAW (DNG)** | ✅ Supported (Lossless JPEG / LJ92, linear Bayer `u16` pipeline + half-res demosaic & gamma 2.2) |
+| **TIFF** | ✅ Supported |
 
 ---
 
 ## 🛠️ Algorithms & Features
 
-### **1. Alignment**
-- **Optical Flow (`Lucas Kanade`)** → Pyramidal optical flow motion compensation for mobile bursts.
+### **1. Alignment (Multi-Frame Plugin)**
+- **Optical Flow (`Lucas Kanade`)** → Pyramidal optical flow executed natively via compiled TCM v3 (`lucas_kanade` + zero-copy `remap`).
 - **No Alignment** → Direct pass-through mode for tripod/static shots.
 
-### **2. Denoising & Stacking**
-- **Average Stacking** → Multi-frame averaging for clean low-light shots (`cpuArm` NEON runtime-dispatched tiles with scalar parity fallback).
-- **Median / Similarity Denoising** → 🚧 Planned (synced with Pixel Refine ecosystem).
+### **2. Multi-Frame Denoising (`MD`)**
+- **Average Stacking** → Multi-frame averaging with 2-stage async CPU-decode prefetch (`sync_channel(2)`).
+- **Spatial Fusion** *(replaces Similarity)* → Ghost-reduced spatial fusion executed natively via compiled Android `.tcm` (`spatial_weight_vulkan_arm64_android.tcm`) with per-burst GPU module/buffer caching (`SpatialWeightBurstCache`).
 
-### **3. Super Resolution & Enhancement**
-- **MF-Super Resolution** → 🚧 Planned.
-- **HDR Stacking** → 🚧 Planned.
+### **3. Single Enhance / Single Denoising (`SD` — `DenoisingDL V1`)**
+- **`DenoisingDL V1`** → Pure-Rust native neural inference via **`taichi-neural`** (`ti_neural_*` inside `libtaichi_api.so`, zero Python / zero `libonnxruntime.so`).
+  - **RAW (DNG)**: runs `raw_denoising_v2_256.nplnp` directly on the **linear Bayer sensor buffer** (`u16` → `[0.0, 1.0]` `f32`) **before** demosaic & gamma 2.2, preserving even `2×2` CFA phase per tile.
+  - **RGB (JPG / PNG / TIFF)**: runs `rgb_denoising_v2_256.nplnp` in memory-safe `256×256` tiles.
+- **Horizontal `ThumbnailFilmstrip`** → Fast lazy-loaded filmstrip with format badges (`DNG` / `TIFF` / `JPG` / `PNG`) and shared per-batch thumbnails across Project Hub & Editor.
+
+### **4. Super Resolution & HDR**
+- **MF-Super Resolution (`MSR`)** → Splash SR pipeline integration.
+- **HDR Stacking (`HDR`)** → Noise-aware multi-frame exposure fusion.
+
+### **5. Mobile UX & Reliability**
+- **Zero-Drop Atomic Import Queue (`picked_queue/`)** + zero-copy `READ_MEDIA_IMAGES` direct paths (no cache duplication / no `ENOSPC` purges).
+- **Persistent SQLite** storing paths, `batch_id`, `image_id`, and `process_mode` (`MD` / `SD` / `MSR` / `HDR`).
+- **Before / After Compare Slider** → Left = Original, Right = Result, local drag updates (zero ANR), background-thread JPEG export.
+- **System Back / Swipe-Back** navigation across modals, Settings, Export, Editor, and Project Hub.
 
 ---
 

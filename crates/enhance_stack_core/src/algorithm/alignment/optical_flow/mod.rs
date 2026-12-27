@@ -1,9 +1,3 @@
-//! Optical flow alignment modules.
+//! Optical flow alignment helpers (core flow kernels live in compiled `.tcm` archives).
 
-pub mod lucas_kanade;
 pub mod optical_flow_utils;
-
-pub use lucas_kanade::{
-    align_frame_rgb, compute_flow, preset_by_name, LucasKanade, LucasKanadePreset,
-    LUCAS_KANADE_PRESETS,
-};

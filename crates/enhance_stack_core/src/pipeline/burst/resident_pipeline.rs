@@ -9,7 +9,8 @@ pub use crate::pipeline::burst::aligners::{
     ResidentAligner,
 };
 pub use crate::pipeline::burst::executor::{
-    run_gpu_resident_pipeline, ResidentPipelineConfig, ResidentPipelineOutput,
+    run_gpu_resident_pipeline, run_in_memory_average_pipeline, ResidentPipelineConfig,
+    ResidentPipelineOutput,
 };
 pub use crate::pipeline::burst::frames::{load_frame_to_gpu, save_buffer_to_path};
 pub use crate::pipeline::burst::telemetry::{get_memory_telemetry_str, PipelineTelemetry};

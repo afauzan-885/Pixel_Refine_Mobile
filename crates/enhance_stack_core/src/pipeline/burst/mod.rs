@@ -3,15 +3,21 @@
 //! Mirror of Python `enhance_stack/core/pipeline/burst/`.
 
 pub mod aligners;
+pub mod analysis;
 pub mod contracts;
 pub mod executor;
 pub mod facade;
 pub mod frames;
+pub mod patch_process;
 pub mod progress;
+pub mod raw;
+pub mod raw_blend;
+pub mod raw_pipeline;
 pub mod resident_pipeline;
 pub mod rgb_pipeline;
 pub mod telemetry;
 pub mod weightmap;
+pub mod weights;
 pub mod workspace;
 
 pub use contracts::{

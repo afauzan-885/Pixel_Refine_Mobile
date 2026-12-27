@@ -356,14 +356,13 @@ export component EditAlgorithmPanel inherits Rectangle {
     ];
     in property <[DropdownOption]> sr-options: [
         { id: "Unchanged", label: "Unchanged", enabled: true, selected: false },
-        { id: "Niskala", label: "Niskala", enabled: true, selected: false },
-        { id: "Spatial Fusion", label: "Spatial Fusion", enabled: true, selected: false },
+        { id: "Splash SR 2x", label: "Splash SR 2x", enabled: true, selected: false },
+        { id: "None", label: "None", enabled: true, selected: false },
     ];
     in property <[DropdownOption]> denoising-options: [
         { id: "Unchanged", label: "Unchanged", enabled: true, selected: false },
         { id: "Average", label: "Average", enabled: true, selected: false },
-        { id: "FusionNet", label: "FusionNet", enabled: true, selected: false },
-        { id: "Similarity", label: "Similarity", enabled: true, selected: false },
+        { id: "Spatial Fusion", label: "Spatial Fusion", enabled: true, selected: false },
     ];
 
     callback apply-clicked();

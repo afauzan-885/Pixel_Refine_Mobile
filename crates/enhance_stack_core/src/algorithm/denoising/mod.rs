@@ -1,7 +1,5 @@
-//! Denoising algorithms ported from Python `enhance_stack/core/algorithm/denoising/`.
+//! Denoising pipeline helpers (core denoising kernels live in compiled `.tcm` archives).
 
 pub mod _common_helpers;
-pub mod average;
 
 pub use _common_helpers::{active_backend, frame_info, restore_output_dtype};
-pub use average::{run_average_weighted, AverageDenoisingAlgorithm};

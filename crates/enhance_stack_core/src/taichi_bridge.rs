@@ -17,6 +17,7 @@ use std::sync::{Arc, OnceLock};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ComputeBackend {
     Vulkan,
+    CpuArm,
     Cpu,
     OpenGl,
     Gles,
@@ -28,6 +29,7 @@ impl ComputeBackend {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Vulkan => "vulkan",
+            Self::CpuArm => "cpu",
             Self::Cpu => "cpu",
             Self::OpenGl => "opengl",
             Self::Gles => "gles",
@@ -39,6 +41,7 @@ impl ComputeBackend {
     pub fn aot_dll_subdir(self) -> &'static str {
         match self {
             Self::Vulkan => "vulkan_arm64_android",
+            Self::CpuArm => "cpu_arm64_android",
             Self::Gles => "gles_arm64_android",
             Self::OpenGl => "gles_arm64_android",
             Self::Cpu | Self::Cuda => "unsupported_backend_no_cpu_cuda_fallback",
@@ -49,6 +52,7 @@ impl ComputeBackend {
     pub fn target_dir_name(self) -> &'static str {
         match self {
             Self::Vulkan => "vulkan_arm64_android",
+            Self::CpuArm => "cpu_arm64_android",
             Self::Gles => "gles_arm64_android",
             Self::OpenGl => "gles_arm64_android",
             Self::Cpu | Self::Cuda => "unsupported_backend_no_cpu_cuda_fallback",
@@ -198,6 +202,7 @@ static GLOBAL_ENGINE: OnceLock<Arc<TaichiEngine>> = OnceLock::new();
 pub struct TaichiEngine {
     info: TaichiRuntimeInfo,
     exported_symbols: Vec<String>,
+    buffer_pool: crate::memory_pool::ReusableBufferPool<Vec<f32>>,
     _c_api_lib: Option<Library>,
     _engine_lib: Option<Library>,
 }
@@ -292,6 +297,9 @@ impl TaichiEngine {
                         error_message: None,
                     },
                     exported_symbols: symbols,
+                    buffer_pool: crate::memory_pool::ReusableBufferPool::new(
+                        crate::memory_pool::BufferPoolConfig::default(),
+                    ),
                     _c_api_lib: c_api_lib,
                     _engine_lib: engine_lib,
                 };
@@ -308,6 +316,9 @@ impl TaichiEngine {
                     error_message: last_error,
                 },
                 exported_symbols: Vec::new(),
+                buffer_pool: crate::memory_pool::ReusableBufferPool::new(
+                    crate::memory_pool::BufferPoolConfig::low_memory(),
+                ),
                 _c_api_lib: None,
                 _engine_lib: None,
             };
@@ -327,6 +338,9 @@ impl TaichiEngine {
                 )),
             },
             exported_symbols: Vec::new(),
+            buffer_pool: crate::memory_pool::ReusableBufferPool::new(
+                crate::memory_pool::BufferPoolConfig::low_memory(),
+            ),
             _c_api_lib: None,
             _engine_lib: None,
         }
@@ -342,6 +356,56 @@ impl TaichiEngine {
 
     pub fn exported_symbols(&self) -> &[String] {
         &self.exported_symbols
+    }
+
+    /// Acquire a 16 KB-bucketed reusable `f32` tensor lease backed by the engine pool.
+    pub fn acquire_pooled_buffer(
+        &self,
+        elem_count: usize,
+    ) -> crate::memory_pool::PoolLease<Vec<f32>> {
+        let req_bytes = elem_count.saturating_mul(core::mem::size_of::<f32>());
+        self.buffer_pool
+            .acquire(req_bytes, |bucket_bytes| {
+                let elems = (bucket_bytes / core::mem::size_of::<f32>()).max(elem_count);
+                Ok::<Vec<f32>, core::convert::Infallible>(vec![0.0f32; elems])
+            })
+            .expect("infallible Vec<f32> pool allocation")
+    }
+
+    /// Return current pool hit/miss/eviction telemetry.
+    pub fn pool_stats(&self) -> crate::memory_pool::PoolStats {
+        self.buffer_pool.stats()
+    }
+
+    /// Release all idle pooled buffers immediately (e.g., on Android memory pressure).
+    pub fn trim_memory(&self) {
+        self.buffer_pool.trim();
+    }
+
+    /// Plan memory-bounded horizontal tile strips with halo overlap for 4K/burst processing.
+    pub fn plan_tiles(
+        &self,
+        width: usize,
+        height: usize,
+        bytes_per_pixel: usize,
+        halo_rows: usize,
+        max_scratch_bytes: usize,
+    ) -> Vec<crate::memory_pool::TileStrip> {
+        crate::memory_pool::compute_tile_plan(
+            width,
+            height,
+            bytes_per_pixel,
+            halo_rows,
+            max_scratch_bytes,
+        )
+    }
+
+    /// Allocate a zero-copy Android `AHardwareBuffer` (`DMA-BUF`) blob on Android targets.
+    pub fn allocate_ahb_blob(
+        &self,
+        size_bytes: usize,
+    ) -> Result<crate::memory_pool::AndroidAhbBlob, String> {
+        crate::memory_pool::AndroidAhbBlob::allocate(size_bytes)
     }
 
     /// Allocate a zero-filled [`ComputeBuffer`].
@@ -360,6 +424,49 @@ impl TaichiEngine {
         let mut buf = ComputeBuffer::new(shape.to_vec(), is_vector, vector_dim);
         buf.write(data);
         buf
+    }
+
+    /// Resolve an Android `.tcm` archive for a specific Android target directory
+    /// (`vulkan_arm64_android` or `cpu_arm64_android`). Never falls back to desktop x86_64/CUDA.
+    pub fn try_resolve_android_tcm_for_target(
+        stem: &str,
+        target_dir: &str,
+    ) -> Result<PathBuf, String> {
+        let candidate_names = [
+            format!("{stem}_{target_dir}.tcm"),
+            format!("{stem}.tcm"),
+        ];
+        let roots = aot_tcm_search_roots();
+        for root in &roots {
+            let dir = root.join(target_dir);
+            if !dir.is_dir() {
+                continue;
+            }
+            for cand in &candidate_names {
+                let full = dir.join(cand);
+                if full.is_file() {
+                    return Ok(full);
+                }
+            }
+        }
+        Err(format!(
+            "Android TCM asset '{stem}' not found under '{target_dir}' (searched: {:?}). No desktop CPU/CUDA fallback is permitted.",
+            roots
+        ))
+    }
+
+    /// Resolve available Android `.tcm` archives (`vulkan_arm64_android` and/or `cpu_arm64_android`).
+    pub fn resolve_android_tcm_variants(stem: &str) -> Vec<(ComputeBackend, PathBuf)> {
+        let mut found = Vec::new();
+        for (backend, target) in [
+            (ComputeBackend::Vulkan, "vulkan_arm64_android"),
+            (ComputeBackend::CpuArm, "cpu_arm64_android"),
+        ] {
+            if let Ok(path) = Self::try_resolve_android_tcm_for_target(stem, target) {
+                found.push((backend, path));
+            }
+        }
+        found
     }
 
     /// Strictly resolve an Android Vulkan `.tcm` archive (`vulkan_arm64_android`).
@@ -553,6 +660,14 @@ fn find_taichi_libraries(backend: ComputeBackend) -> Option<(PathBuf, Option<Pat
     None
 }
 
+static ANDROID_AOT_TCM_ROOT: OnceLock<PathBuf> = OnceLock::new();
+
+/// Register the extracted Android `aot_tcm` directory (e.g., `<filesDir>/aot_tcm`)
+/// so `.tcm` resolution works on Android without hardcoded host paths.
+pub fn set_android_aot_tcm_root(path: PathBuf) {
+    let _ = ANDROID_AOT_TCM_ROOT.set(path);
+}
+
 fn aot_tcm_search_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Ok(override_root) = env::var("PIXEL_REFINE_AOT_TCM_ROOT") {
@@ -560,6 +675,10 @@ fn aot_tcm_search_roots() -> Vec<PathBuf> {
         if !trimmed.is_empty() {
             roots.push(PathBuf::from(trimmed));
         }
+    }
+
+    if let Some(android_root) = ANDROID_AOT_TCM_ROOT.get() {
+        roots.push(android_root.clone());
     }
 
     // Prioritize copied local `Pixel_Refine_Mobile/taichi_vision` first.
@@ -725,6 +844,529 @@ fn parse_pe_export_names(data: &[u8]) -> Vec<String> {
     out
 }
 
+// =============================================================================
+// Generic TCM v3 C-API runtime wrapper (loads `libtaichi_api.so` on Android)
+// =============================================================================
+
+pub const TI_ARCH_VULKAN: u32 = 1;
+pub const TI_ARGUMENT_TYPE_I32: u32 = 0;
+pub const TI_ARGUMENT_TYPE_F32: u32 = 1;
+pub const TI_ARGUMENT_TYPE_NDARRAY: u32 = 2;
+pub const TI_DATA_TYPE_F32: u32 = 1;
+pub const TI_MEMORY_USAGE_STORAGE_BIT: u32 = 1 << 0;
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct TiRuntimeRaw(*mut std::ffi::c_void);
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct TiAotModuleRaw(*mut std::ffi::c_void);
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct TiComputeGraphRaw(*mut std::ffi::c_void);
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct TiMemoryRaw(*mut std::ffi::c_void);
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct TiMemoryAllocateInfoRaw {
+    size: u64,
+    host_write: u32,
+    host_read: u32,
+    export_sharing: u32,
+    usage: u32,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct TiNdShapeRaw {
+    dim_count: u32,
+    dims: [u32; 16],
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct TiNdArrayRaw {
+    memory: TiMemoryRaw,
+    shape: TiNdShapeRaw,
+    elem_shape: TiNdShapeRaw,
+    elem_type: u32,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct TiScalarRaw {
+    r#type: u32,
+    value: TiScalarValueRaw,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+union TiScalarValueRaw {
+    x8: u8,
+    x16: u16,
+    x32: u32,
+    x64: u64,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+union TiTensorValueRaw {
+    x8: [u8; 128],
+    x16: [u16; 64],
+    x32: [u32; 32],
+    x64: [u64; 16],
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct TiTensorValueWithLengthRaw {
+    length: u32,
+    data: TiTensorValueRaw,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct TiTensorRaw {
+    r#type: u32,
+    contents: TiTensorValueWithLengthRaw,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct TiTextureRaw {
+    image: *mut std::ffi::c_void,
+    sampler: *mut std::ffi::c_void,
+    dimension: u32,
+    extent: [u32; 3],
+    format: u32,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+union TiArgumentValueRaw {
+    i32: i32,
+    f32: f32,
+    ndarray: TiNdArrayRaw,
+    texture: TiTextureRaw,
+    scalar: TiScalarRaw,
+    tensor: TiTensorRaw,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct TiArgumentRaw {
+    r#type: u32,
+    value: TiArgumentValueRaw,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct TiNamedArgumentRaw {
+    name: *const std::ffi::c_char,
+    argument: TiArgumentRaw,
+}
+
+type FnCreateRuntime = unsafe extern "C" fn(u32, u32) -> TiRuntimeRaw;
+type FnDestroyRuntime = unsafe extern "C" fn(TiRuntimeRaw);
+type FnAllocateMemory = unsafe extern "C" fn(TiRuntimeRaw, *const TiMemoryAllocateInfoRaw) -> TiMemoryRaw;
+type FnFreeMemory = unsafe extern "C" fn(TiRuntimeRaw, TiMemoryRaw);
+type FnMapMemory = unsafe extern "C" fn(TiRuntimeRaw, TiMemoryRaw) -> *mut std::ffi::c_void;
+type FnUnmapMemory = unsafe extern "C" fn(TiRuntimeRaw, TiMemoryRaw);
+type FnLoadAotModule = unsafe extern "C" fn(TiRuntimeRaw, *const std::ffi::c_char) -> TiAotModuleRaw;
+type FnDestroyAotModule = unsafe extern "C" fn(TiAotModuleRaw);
+type FnGetAotModuleComputeGraph =
+    unsafe extern "C" fn(TiAotModuleRaw, *const std::ffi::c_char) -> TiComputeGraphRaw;
+type FnLaunchComputeGraph =
+    unsafe extern "C" fn(TiRuntimeRaw, TiComputeGraphRaw, u32, *const TiNamedArgumentRaw);
+type FnWait = unsafe extern "C" fn(TiRuntimeRaw);
+type FnGetLastError = unsafe extern "C" fn(*mut u64, *mut std::ffi::c_char) -> i32;
+
+struct TcmSymbols {
+    create_runtime: FnCreateRuntime,
+    destroy_runtime: FnDestroyRuntime,
+    allocate_memory: FnAllocateMemory,
+    free_memory: FnFreeMemory,
+    map_memory: FnMapMemory,
+    unmap_memory: FnUnmapMemory,
+    load_aot_module: FnLoadAotModule,
+    destroy_aot_module: FnDestroyAotModule,
+    get_aot_module_compute_graph: FnGetAotModuleComputeGraph,
+    launch_compute_graph: FnLaunchComputeGraph,
+    wait: FnWait,
+    get_last_error: FnGetLastError,
+}
+
+/// GPU/host tensor buffer allocated through [`TcmRuntime`].
+pub struct TcmBuffer {
+    memory: TiMemoryRaw,
+    shape: Vec<u32>,
+    elem_count: usize,
+}
+
+impl TcmBuffer {
+    pub fn shape(&self) -> &[u32] {
+        &self.shape
+    }
+
+    pub fn elem_count(&self) -> usize {
+        self.elem_count
+    }
+
+    fn as_ndarray(&self) -> TiNdArrayRaw {
+        let mut dims = [0u32; 16];
+        let count = self.shape.len().min(16);
+        dims[..count].copy_from_slice(&self.shape[..count]);
+        TiNdArrayRaw {
+            memory: self.memory,
+            shape: TiNdShapeRaw {
+                dim_count: count as u32,
+                dims,
+            },
+            elem_shape: TiNdShapeRaw {
+                dim_count: 0,
+                dims: [0u32; 16],
+            },
+            elem_type: TI_DATA_TYPE_F32,
+        }
+    }
+}
+
+/// Loaded `.tcm` AOT module handle managed by [`TcmRuntime`].
+pub struct TcmModule {
+    handle: TiAotModuleRaw,
+}
+
+unsafe impl Send for TcmModule {}
+
+/// Named argument passed to [`TcmRuntime::launch_graph`].
+pub enum TcmNamedArg<'a> {
+    NdArray(&'static str, &'a TcmBuffer),
+    I32(&'static str, i32),
+    F32(&'static str, f32),
+}
+
+impl<'a> TcmNamedArg<'a> {
+    pub fn ndarray(name: &'static str, buf: &'a TcmBuffer) -> Self {
+        Self::NdArray(name, buf)
+    }
+
+    pub fn i32(name: &'static str, val: i32) -> Self {
+        Self::I32(name, val)
+    }
+
+    pub fn f32(name: &'static str, val: f32) -> Self {
+        Self::F32(name, val)
+    }
+}
+
+/// Process-wide cached `libtaichi_api.so` handle and resolved C-API symbols.
+/// Keeping the `Library` alive for the lifetime of the process prevents `dlclose()`
+/// from unmapping `.so` code while worker-thread TLS destructors (`pthread_key_clean_all`)
+/// still reference it on Android.
+struct TcmLibCache {
+    _lib: Library,
+    syms: TcmSymbols,
+}
+
+unsafe impl Send for TcmLibCache {}
+unsafe impl Sync for TcmLibCache {}
+
+static TCM_LIB_CACHE: OnceLock<Result<TcmLibCache, String>> = OnceLock::new();
+
+/// Algorithm-agnostic Taichi C-API runtime wrapper for executing any TCM v3
+/// (`TCMR`) archive on Android (`libtaichi_api.so`) or desktop when configured.
+pub struct TcmRuntime {
+    syms: &'static TcmSymbols,
+    runtime: TiRuntimeRaw,
+}
+
+unsafe impl Send for TcmRuntime {}
+
+impl TcmRuntime {
+    fn cached_symbols() -> Result<&'static TcmSymbols, String> {
+        let entry = TCM_LIB_CACHE.get_or_init(|| {
+            let lib = Self::open_library()?;
+            let syms = unsafe {
+                let load_sym = |name: &[u8]| -> Result<*const std::ffi::c_void, String> {
+                    lib.get::<*const std::ffi::c_void>(name)
+                        .map(|s| *s)
+                        .map_err(|e| {
+                            format!(
+                                "missing symbol '{}' in libtaichi_api: {e}",
+                                String::from_utf8_lossy(name).trim_end_matches('\0')
+                            )
+                        })
+                };
+                TcmSymbols {
+                    create_runtime: std::mem::transmute(load_sym(b"ti_create_runtime\0")?),
+                    destroy_runtime: std::mem::transmute(load_sym(b"ti_destroy_runtime\0")?),
+                    allocate_memory: std::mem::transmute(load_sym(b"ti_allocate_memory\0")?),
+                    free_memory: std::mem::transmute(load_sym(b"ti_free_memory\0")?),
+                    map_memory: std::mem::transmute(load_sym(b"ti_map_memory\0")?),
+                    unmap_memory: std::mem::transmute(load_sym(b"ti_unmap_memory\0")?),
+                    load_aot_module: std::mem::transmute(load_sym(b"ti_load_aot_module\0")?),
+                    destroy_aot_module: std::mem::transmute(load_sym(b"ti_destroy_aot_module\0")?),
+                    get_aot_module_compute_graph: std::mem::transmute(load_sym(
+                        b"ti_get_aot_module_compute_graph\0",
+                    )?),
+                    launch_compute_graph: std::mem::transmute(load_sym(
+                        b"ti_launch_compute_graph\0",
+                    )?),
+                    wait: std::mem::transmute(load_sym(b"ti_wait\0")?),
+                    get_last_error: std::mem::transmute(load_sym(b"ti_get_last_error\0")?),
+                }
+            };
+            Ok(TcmLibCache { _lib: lib, syms })
+        });
+        match entry {
+            Ok(cache) => Ok(&cache.syms),
+            Err(err) => Err(err.clone()),
+        }
+    }
+
+    /// Open `libtaichi_api.so` (or `taichi_api.dll` on Windows) once per process and
+    /// create a Vulkan compute runtime (`TI_ARCH_VULKAN = 1`).
+    pub fn vulkan() -> Result<Self, String> {
+        let syms = Self::cached_symbols()?;
+        let runtime = unsafe { (syms.create_runtime)(TI_ARCH_VULKAN, 0) };
+        if runtime.0.is_null() {
+            let err = unsafe { Self::read_last_error(syms) };
+            return Err(format!("ti_create_runtime(TI_ARCH_VULKAN) failed: {err}"));
+        }
+        Ok(Self { syms, runtime })
+    }
+
+    fn open_library() -> Result<Library, String> {
+        #[cfg(target_os = "android")]
+        {
+            if let Ok(lib) = unsafe { Library::new("libtaichi_api.so") } {
+                return Ok(lib);
+            }
+        }
+        if let Some((path, _)) = find_taichi_libraries(ComputeBackend::Vulkan) {
+            return unsafe { open_shared_library(&path) }
+                .map_err(|e| format!("failed to load '{}': {e}", path.display()));
+        }
+        #[cfg(target_os = "windows")]
+        if let Ok(override_dir) = env::var("PIXEL_REFINE_TAICHI_DLL_ROOT") {
+            let dll = PathBuf::from(override_dir.trim()).join("taichi_api.dll");
+            if dll.is_file() {
+                return unsafe { open_shared_library(&dll) }
+                    .map_err(|e| format!("failed to load '{}': {e}", dll.display()));
+            }
+        }
+        Err("libtaichi_api.so is not bundled or loadable on this runtime".to_string())
+    }
+
+    unsafe fn read_last_error(syms: &TcmSymbols) -> String {
+        let mut size: u64 = 0;
+        let code = (syms.get_last_error)(&mut size, std::ptr::null_mut());
+        if code == 0 {
+            return String::new();
+        }
+        let cap = (size as usize).max(1) + 1;
+        let mut buf = vec![0u8; cap];
+        let mut written = cap as u64;
+        let _ = (syms.get_last_error)(&mut written, buf.as_mut_ptr() as *mut std::ffi::c_char);
+        let len = (written as usize).min(buf.len());
+        let msg = String::from_utf8_lossy(&buf[..len])
+            .trim_end_matches('\0')
+            .to_string();
+        if msg.is_empty() {
+            format!("Taichi error code {code}")
+        } else {
+            msg
+        }
+    }
+
+    fn check_error(&self, context: &str) -> Result<(), String> {
+        let msg = unsafe { Self::read_last_error(self.syms) };
+        if msg.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("{context}: {msg}"))
+        }
+    }
+
+    /// Load a `.tcm` archive file from disk into this runtime.
+    pub fn load_module(&self, path: &Path) -> Result<TcmModule, String> {
+        let c_path = std::ffi::CString::new(path.to_string_lossy().as_bytes())
+            .map_err(|e| format!("invalid TCM path '{}': {e}", path.display()))?;
+        let handle = unsafe { (self.syms.load_aot_module)(self.runtime, c_path.as_ptr()) };
+        if handle.0.is_null() {
+            let err = unsafe { Self::read_last_error(self.syms) };
+            return Err(format!("ti_load_aot_module('{}') failed: {err}", path.display()));
+        }
+        Ok(TcmModule { handle })
+    }
+
+    /// Destroy a loaded module handle.
+    pub fn destroy_module(&self, module: TcmModule) {
+        if !module.handle.0.is_null() {
+            unsafe { (self.syms.destroy_aot_module)(module.handle) };
+        }
+    }
+
+    /// Allocate an `f32` storage ndarray buffer, optionally uploading `initial`.
+    pub fn alloc_f32_ndarray(
+        &self,
+        shape: &[u32],
+        initial: Option<&[f32]>,
+    ) -> Result<TcmBuffer, String> {
+        let elem_count = shape
+            .iter()
+            .try_fold(1usize, |acc, &d| acc.checked_mul(d.max(1) as usize))
+            .ok_or_else(|| format!("ndarray shape overflow: {shape:?}"))?;
+        let byte_len = elem_count
+            .checked_mul(std::mem::size_of::<f32>())
+            .ok_or_else(|| "ndarray byte size overflow".to_string())?;
+        let info = TiMemoryAllocateInfoRaw {
+            size: byte_len as u64,
+            host_write: 1,
+            host_read: 1,
+            export_sharing: 0,
+            usage: TI_MEMORY_USAGE_STORAGE_BIT,
+        };
+        let memory = unsafe { (self.syms.allocate_memory)(self.runtime, &info) };
+        if memory.0.is_null() {
+            let err = unsafe { Self::read_last_error(self.syms) };
+            return Err(format!("ti_allocate_memory({byte_len}) failed: {err}"));
+        }
+        let buf = TcmBuffer {
+            memory,
+            shape: shape.to_vec(),
+            elem_count,
+        };
+        if let Some(data) = initial {
+            if let Err(err) = self.write_f32_ndarray(&buf, data) {
+                self.free_buffer(buf);
+                return Err(err);
+            }
+        }
+        Ok(buf)
+    }
+
+    /// Upload `f32` values into an allocated [`TcmBuffer`].
+    pub fn write_f32_ndarray(&self, buf: &TcmBuffer, data: &[f32]) -> Result<(), String> {
+        let count = data.len().min(buf.elem_count);
+        let mapped = unsafe { (self.syms.map_memory)(self.runtime, buf.memory) } as *mut f32;
+        if mapped.is_null() {
+            let err = unsafe { Self::read_last_error(self.syms) };
+            return Err(format!("ti_map_memory (write) failed: {err}"));
+        }
+        unsafe {
+            std::ptr::copy_nonoverlapping(data.as_ptr(), mapped, count);
+            (self.syms.unmap_memory)(self.runtime, buf.memory);
+        }
+        Ok(())
+    }
+
+    /// Read back all `f32` values from an allocated [`TcmBuffer`].
+    pub fn read_f32_ndarray(&self, buf: &TcmBuffer) -> Result<Vec<f32>, String> {
+        let mapped = unsafe { (self.syms.map_memory)(self.runtime, buf.memory) } as *const f32;
+        if mapped.is_null() {
+            let err = unsafe { Self::read_last_error(self.syms) };
+            return Err(format!("ti_map_memory (read) failed: {err}"));
+        }
+        let mut out = vec![0.0f32; buf.elem_count];
+        unsafe {
+            std::ptr::copy_nonoverlapping(mapped, out.as_mut_ptr(), buf.elem_count);
+            (self.syms.unmap_memory)(self.runtime, buf.memory);
+        }
+        Ok(out)
+    }
+
+    /// Free an allocated [`TcmBuffer`].
+    pub fn free_buffer(&self, buf: TcmBuffer) {
+        if !buf.memory.0.is_null() {
+            unsafe { (self.syms.free_memory)(self.runtime, buf.memory) };
+        }
+    }
+
+    /// Resolve a named compute graph inside `module`, dispatch it with `args`, and wait.
+    pub fn launch_graph(
+        &self,
+        module: &TcmModule,
+        graph_name: &str,
+        args: &[TcmNamedArg<'_>],
+    ) -> Result<(), String> {
+        let c_graph = std::ffi::CString::new(graph_name)
+            .map_err(|e| format!("invalid graph name '{graph_name}': {e}"))?;
+        let graph = unsafe { (self.syms.get_aot_module_compute_graph)(module.handle, c_graph.as_ptr()) };
+        if graph.0.is_null() {
+            let err = unsafe { Self::read_last_error(self.syms) };
+            return Err(format!(
+                "ti_get_aot_module_compute_graph('{graph_name}') failed: {err}"
+            ));
+        }
+
+        let mut c_names = Vec::with_capacity(args.len());
+        let mut raw_args = Vec::with_capacity(args.len());
+        for arg in args {
+            let (name, ti_arg) = match arg {
+                TcmNamedArg::NdArray(name, buf) => (
+                    *name,
+                    TiArgumentRaw {
+                        r#type: TI_ARGUMENT_TYPE_NDARRAY,
+                        value: TiArgumentValueRaw {
+                            ndarray: buf.as_ndarray(),
+                        },
+                    },
+                ),
+                TcmNamedArg::I32(name, val) => (
+                    *name,
+                    TiArgumentRaw {
+                        r#type: TI_ARGUMENT_TYPE_I32,
+                        value: TiArgumentValueRaw { i32: *val },
+                    },
+                ),
+                TcmNamedArg::F32(name, val) => (
+                    *name,
+                    TiArgumentRaw {
+                        r#type: TI_ARGUMENT_TYPE_F32,
+                        value: TiArgumentValueRaw { f32: *val },
+                    },
+                ),
+            };
+            let cname = std::ffi::CString::new(name)
+                .map_err(|e| format!("invalid argument name '{name}': {e}"))?;
+            c_names.push(cname);
+            raw_args.push(TiNamedArgumentRaw {
+                name: c_names.last().expect("pushed").as_ptr(),
+                argument: ti_arg,
+            });
+        }
+
+        // Clear any stale error before launching.
+        let _ = unsafe { Self::read_last_error(self.syms) };
+        unsafe {
+            (self.syms.launch_compute_graph)(
+                self.runtime,
+                graph,
+                raw_args.len() as u32,
+                raw_args.as_ptr(),
+            );
+        }
+        self.check_error(&format!("ti_launch_compute_graph('{graph_name}')"))?;
+        unsafe { (self.syms.wait)(self.runtime) };
+        self.check_error(&format!("ti_wait('{graph_name}')"))
+    }
+}
+
+impl Drop for TcmRuntime {
+    fn drop(&mut self) {
+        if !self.runtime.0.is_null() {
+            unsafe { (self.syms.destroy_runtime)(self.runtime) };
+            self.runtime = TiRuntimeRaw(std::ptr::null_mut());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -821,5 +1463,346 @@ mod tests {
         assert_eq!(luma.shape, vec![1, 2]);
         assert!((luma.data[0] - 0.299 * 255.0).abs() < 1e-3);
         assert!((luma.data[1] - 0.587 * 255.0).abs() < 1e-3);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Pure-Rust Taichi Neural Session (`ti_neural_*` inside `libtaichi_api.so`).
+// Executes pre-encoded `NPLN` v2 plans (`.nplnp` = plan + constants) with
+// zero Python, zero C++, and zero `libonnxruntime.so`.
+// ---------------------------------------------------------------------------
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct TiNeuralInputRaw {
+    name: *const std::ffi::c_char,
+    dtype: *const std::ffi::c_char,
+    data: *const u8,
+    data_len: usize,
+    shape: *const usize,
+    rank: usize,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct TiNeuralOutputInfoRaw {
+    name: *const u8,
+    name_len: usize,
+    dtype: *const u8,
+    dtype_len: usize,
+    shape: *const usize,
+    rank: usize,
+    data_len: usize,
+}
+
+struct NeuralSymbols {
+    supported_ops: unsafe extern "C" fn() -> u32,
+    create_session: unsafe extern "C" fn(*const u8, usize) -> *mut std::ffi::c_void,
+    destroy_session: unsafe extern "C" fn(*mut std::ffi::c_void),
+    set_constant: unsafe extern "C" fn(
+        *mut std::ffi::c_void,
+        *const std::ffi::c_char,
+        *const u8,
+        usize,
+    ) -> i32,
+    run: unsafe extern "C" fn(*mut std::ffi::c_void, *const TiNeuralInputRaw, usize) -> i32,
+    output_count: unsafe extern "C" fn(*const std::ffi::c_void) -> usize,
+    output_info: unsafe extern "C" fn(
+        *const std::ffi::c_void,
+        usize,
+        *mut TiNeuralOutputInfoRaw,
+    ) -> i32,
+    read_output: unsafe extern "C" fn(*const std::ffi::c_void, usize, *mut u8, usize) -> i32,
+}
+
+unsafe impl Send for NeuralSymbols {}
+unsafe impl Sync for NeuralSymbols {}
+
+static NEURAL_SYMS: OnceLock<Result<NeuralSymbols, String>> = OnceLock::new();
+
+/// Handle to a live pure-Rust `taichi_neural::Session` inside `libtaichi_api.so`.
+pub struct NeuralSession {
+    syms: &'static NeuralSymbols,
+    handle: *mut std::ffi::c_void,
+}
+
+unsafe impl Send for NeuralSession {}
+
+impl NeuralSession {
+    fn symbols() -> Result<&'static NeuralSymbols, String> {
+        let entry = NEURAL_SYMS.get_or_init(|| {
+            // Ensure the process-wide `libtaichi_api.so` handle is loaded and pinned.
+            let _ = TcmRuntime::cached_symbols()?;
+            let cache = TCM_LIB_CACHE
+                .get()
+                .and_then(|r| r.as_ref().ok())
+                .ok_or_else(|| "TCM_LIB_CACHE not initialized".to_string())?;
+            unsafe {
+                let load_sym = |name: &[u8]| -> Result<*const std::ffi::c_void, String> {
+                    cache
+                        ._lib
+                        .get::<*const std::ffi::c_void>(name)
+                        .map(|s| *s)
+                        .map_err(|e| {
+                            format!(
+                                "missing neural symbol '{}' in libtaichi_api: {e}",
+                                String::from_utf8_lossy(name).trim_end_matches('\0')
+                            )
+                        })
+                };
+                Ok(NeuralSymbols {
+                    supported_ops: std::mem::transmute(load_sym(b"ti_neural_supported_ops\0")?),
+                    create_session: std::mem::transmute(load_sym(b"ti_neural_create_session\0")?),
+                    destroy_session: std::mem::transmute(load_sym(b"ti_neural_destroy_session\0")?),
+                    set_constant: std::mem::transmute(load_sym(b"ti_neural_set_constant\0")?),
+                    run: std::mem::transmute(load_sym(b"ti_neural_run\0")?),
+                    output_count: std::mem::transmute(load_sym(b"ti_neural_output_count\0")?),
+                    output_info: std::mem::transmute(load_sym(b"ti_neural_output_info\0")?),
+                    read_output: std::mem::transmute(load_sym(b"ti_neural_read_output\0")?),
+                })
+            }
+        });
+        match entry {
+            Ok(s) => Ok(s),
+            Err(e) => Err(e.clone()),
+        }
+    }
+
+    pub fn supported_ops() -> Result<u32, String> {
+        let syms = Self::symbols()?;
+        Ok(unsafe { (syms.supported_ops)() })
+    }
+
+    /// Resolve a packaged `.nplnp` neural model file from `<android_aot_tcm_root>/neural_models/`.
+    pub fn resolve_model_path(file_name: &str) -> Result<PathBuf, String> {
+        if let Some(root) = ANDROID_AOT_TCM_ROOT.get() {
+            let p = root.join("neural_models").join(file_name);
+            if p.is_file() {
+                return Ok(p);
+            }
+        }
+        let dev_p = PathBuf::from("assets/models").join(file_name);
+        if dev_p.is_file() {
+            return Ok(dev_p);
+        }
+        Err(format!(
+            "Neural model '{file_name}' not found under neural_models/ or assets/models/"
+        ))
+    }
+
+    /// Load a packed `NPLP` archive (`NPLN` plan + constants) into `taichi_neural`.
+    pub fn from_nplnp_file(path: &Path) -> Result<Self, String> {
+        let syms = Self::symbols()?;
+        let bytes = std::fs::read(path)
+            .map_err(|e| format!("failed to read '{}': {e}", path.display()))?;
+        if bytes.len() < 12 || &bytes[0..4] != b"NPLP" {
+            return Err(format!("invalid NPLP magic in '{}'", path.display()));
+        }
+        let read_u32 = |off: usize| -> Result<usize, String> {
+            let slice = bytes
+                .get(off..off + 4)
+                .ok_or_else(|| "truncated NPLP header".to_string())?;
+            Ok(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]) as usize)
+        };
+        let plan_len = read_u32(4)?;
+        let const_count = read_u32(8)?;
+        let plan_end = 12usize
+            .checked_add(plan_len)
+            .ok_or_else(|| "NPLP plan_len overflow".to_string())?;
+        let plan_bytes = bytes
+            .get(12..plan_end)
+            .ok_or_else(|| "truncated NPLP plan payload".to_string())?;
+
+        let handle = unsafe { (syms.create_session)(plan_bytes.as_ptr(), plan_bytes.len()) };
+        if handle.is_null() {
+            return Err(format!(
+                "ti_neural_create_session failed for '{}'",
+                path.display()
+            ));
+        }
+
+        let mut off = plan_end;
+        for idx in 0..const_count {
+            let name_len = match read_u32(off) {
+                Ok(v) => v,
+                Err(e) => {
+                    unsafe { (syms.destroy_session)(handle) };
+                    return Err(e);
+                }
+            };
+            off += 4;
+            let name_bytes = match bytes.get(off..off + name_len) {
+                Some(s) => s,
+                None => {
+                    unsafe { (syms.destroy_session)(handle) };
+                    return Err(format!("truncated constant name at #{idx}"));
+                }
+            };
+            off += name_len;
+            let data_len = match read_u32(off) {
+                Ok(v) => v,
+                Err(e) => {
+                    unsafe { (syms.destroy_session)(handle) };
+                    return Err(e);
+                }
+            };
+            off += 4;
+            let data_bytes = match bytes.get(off..off + data_len) {
+                Some(s) => s,
+                None => {
+                    unsafe { (syms.destroy_session)(handle) };
+                    return Err(format!("truncated constant data at #{idx}"));
+                }
+            };
+            off += data_len;
+
+            let name_c = match std::ffi::CString::new(name_bytes) {
+                Ok(c) => c,
+                Err(_) => {
+                    unsafe { (syms.destroy_session)(handle) };
+                    return Err(format!("interior NUL in constant name at #{idx}"));
+                }
+            };
+            let rc = unsafe {
+                (syms.set_constant)(handle, name_c.as_ptr(), data_bytes.as_ptr(), data_bytes.len())
+            };
+            if rc != 0 {
+                unsafe { (syms.destroy_session)(handle) };
+                return Err(format!(
+                    "ti_neural_set_constant failed (code {rc}) for '{}'",
+                    String::from_utf8_lossy(name_bytes)
+                ));
+            }
+        }
+
+        Ok(Self { syms, handle })
+    }
+
+    /// Run one forward pass with a single contiguous `f32` input tensor and return the
+    /// named output (falling back to the largest output if `output_name` is `None`).
+    pub fn run_single_f32_named(
+        &mut self,
+        input_name: &str,
+        data: &[f32],
+        shape: &[usize],
+        output_name: Option<&str>,
+    ) -> Result<(Vec<usize>, Vec<f32>), String> {
+        let name_c = std::ffi::CString::new(input_name)
+            .map_err(|_| "invalid input tensor name".to_string())?;
+        let dtype_c = std::ffi::CString::new("f32").unwrap();
+        let raw_bytes = unsafe {
+            std::slice::from_raw_parts(data.as_ptr() as *const u8, data.len() * 4)
+        };
+        let desc = TiNeuralInputRaw {
+            name: name_c.as_ptr(),
+            dtype: dtype_c.as_ptr(),
+            data: raw_bytes.as_ptr(),
+            data_len: raw_bytes.len(),
+            shape: shape.as_ptr(),
+            rank: shape.len(),
+        };
+        let rc = unsafe { (self.syms.run)(self.handle, &desc, 1) };
+        if rc != 0 {
+            return Err(format!("ti_neural_run failed (code {rc})"));
+        }
+
+        let count = unsafe { (self.syms.output_count)(self.handle) };
+        if count == 0 {
+            return Err("ti_neural_run produced 0 outputs".to_string());
+        }
+
+        let mut chosen_idx = 0usize;
+        let mut chosen_info = TiNeuralOutputInfoRaw {
+            name: std::ptr::null(),
+            name_len: 0,
+            dtype: std::ptr::null(),
+            dtype_len: 0,
+            shape: std::ptr::null(),
+            rank: 0,
+            data_len: 0,
+        };
+        let mut matched_name = false;
+        let mut largest_bytes = 0usize;
+
+        for idx in 0..count {
+            let mut info = TiNeuralOutputInfoRaw {
+                name: std::ptr::null(),
+                name_len: 0,
+                dtype: std::ptr::null(),
+                dtype_len: 0,
+                shape: std::ptr::null(),
+                rank: 0,
+                data_len: 0,
+            };
+            let rc = unsafe { (self.syms.output_info)(self.handle, idx, &mut info) };
+            if rc != 0 {
+                return Err(format!("ti_neural_output_info({idx}) failed (code {rc})"));
+            }
+            if let Some(target) = output_name {
+                if !info.name.is_null() && info.name_len > 0 {
+                    let s = unsafe {
+                        std::str::from_utf8_unchecked(std::slice::from_raw_parts(
+                            info.name,
+                            info.name_len,
+                        ))
+                    };
+                    if s == target {
+                        chosen_idx = idx;
+                        chosen_info = info;
+                        matched_name = true;
+                        break;
+                    }
+                }
+            }
+            if info.data_len >= largest_bytes {
+                largest_bytes = info.data_len;
+                chosen_idx = idx;
+                chosen_info = info;
+            }
+        }
+        let _ = matched_name;
+
+        let out_shape = if chosen_info.rank == 0 || chosen_info.shape.is_null() {
+            Vec::new()
+        } else {
+            unsafe { std::slice::from_raw_parts(chosen_info.shape, chosen_info.rank).to_vec() }
+        };
+        let mut out_bytes = vec![0u8; chosen_info.data_len];
+        let rc = unsafe {
+            (self.syms.read_output)(
+                self.handle,
+                chosen_idx,
+                out_bytes.as_mut_ptr(),
+                out_bytes.len(),
+            )
+        };
+        if rc != 0 {
+            return Err(format!("ti_neural_read_output failed (code {rc})"));
+        }
+        let out_f32: Vec<f32> = out_bytes
+            .chunks_exact(4)
+            .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect();
+        Ok((out_shape, out_f32))
+    }
+
+    /// Run one forward pass with a single contiguous `f32` input tensor and return the
+    /// largest output tensor.
+    pub fn run_single_f32(
+        &mut self,
+        input_name: &str,
+        data: &[f32],
+        shape: &[usize],
+    ) -> Result<(Vec<usize>, Vec<f32>), String> {
+        self.run_single_f32_named(input_name, data, shape, None)
+    }
+}
+
+impl Drop for NeuralSession {
+    fn drop(&mut self) {
+        if !self.handle.is_null() {
+            unsafe { (self.syms.destroy_session)(self.handle) };
+            self.handle = std::ptr::null_mut();
+        }
     }
 }

@@ -1,0 +1,25 @@
+# Selective Android .tcm bundle manifest for Pixel_Refine_Mobile.
+# Only the stems listed here are packaged into APK `assets/aot_tcm/`
+# for `vulkan_arm64_android/` and `cpu_arm64_android/`.
+# One stem per line (without backend suffix or `.tcm` extension).
+# Lines starting with `#` are ignored.
+
+# Alignment plugins
+lucas_kanade
+remap
+akaze
+ofb
+ransac
+mtb
+
+# Denoising / weights
+spatial_weight
+
+# Super-resolution
+splash_sr
+
+# HDR
+hdr_spde_mr
+
+# RAW demosaic
+dcb

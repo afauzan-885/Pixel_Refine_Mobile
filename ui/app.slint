@@ -2,9 +2,11 @@ import { LoadingScreen } from "loading_screen.slint";
 import { ProjectHubScreen, MobileProjectCard } from "project_hub.slint";
 import { EditorScreen, EditorBatchCard } from "editor_screen.slint";
 import { ExportScreen, ExportQueueItem } from "export_screen.slint";
-import { DropdownOption } from "components.slint";
+import { SettingsScreen } from "settings_screen.slint";
+import { DropdownOption, FilmstripItem } from "components.slint";
+import { AppTheme } from "theme.slint";
 
-export { MobileProjectCard, EditorBatchCard, ExportQueueItem, DropdownOption }
+export { MobileProjectCard, EditorBatchCard, ExportQueueItem, DropdownOption, FilmstripItem, AppTheme }
 
 export component PixelRefineMobileApp inherits Window {
     title: "Pixel Refine Mobile";
@@ -12,10 +14,16 @@ export component PixelRefineMobileApp inherits Window {
     preferred-height: 844px;
     min-width: 360px;
     min-height: 700px;
-    background: #FFFFFF;
+    background: AppTheme.bg;
 
-    // 0 = LoadingScreen, 1 = ProjectHubScreen, 2 = EditorScreen, 3 = ExportScreen
+    // 0 = LoadingScreen, 1 = ProjectHubScreen, 2 = EditorScreen, 3 = ExportScreen, 4 = SettingsScreen
     in-out property <int> active-screen: 0;
+
+    // Android edge-to-edge safe-area insets (status bar / cutout + 3-button nav bar).
+    // Set to 48px/48px on Android (measured Xiaomi 15T Pro: 152px/153px @ 3.25 density),
+    // kept 0px on desktop.
+    in-out property <length> safe-top: 0px;
+    in-out property <length> safe-bottom: 0px;
 
     // Loading screen props
     in-out property <float> loading-progress: 0.75;
@@ -30,6 +38,10 @@ export component PixelRefineMobileApp inherits Window {
     // Editor screen props
     in-out property <[EditorBatchCard]> editor-batches: [];
     in-out property <image> preview-image;
+    in-out property <image> compare-image;
+    in-out property <bool> compare-enabled: false;
+    in-out property <int> compare-mode: 0; // 0=Off, 1=SideBySide, 2=Slider, 3=Toggle
+    in-out property <float> compare-split: 0.5;
     in-out property <bool> editor-has-images: false;
     in-out property <string> active-filename: "IMG_001";
     in-out property <string> image-count-label: "19 Images";
@@ -37,11 +49,24 @@ export component PixelRefineMobileApp inherits Window {
     in-out property <string> alignment-label: "No Alignment";
     in-out property <string> process-status-text: "Ready";
     in-out property <int> process-progress-percent: 0;
+    in-out property <bool> editor-is-processing: false;
+    in-out property <bool> is-loading-preview: false;
+    in-out property <int> preview-load-percent: 0;
+    in-out property <string> preview-load-label: "Loading RAW...";
     in-out property <int> active-bottom-tab: 0;
     in-out property <int> open-dropdown: 0;
-    in-out property <[DropdownOption]> image-options: [];
-    in-out property <[DropdownOption]> denoising-options: [];
-    in-out property <[DropdownOption]> alignment-options: [];
+    in property <[DropdownOption]> image-options: [];
+    in property <[DropdownOption]> denoising-options: [];
+    in property <[DropdownOption]> alignment-options: [];
+    in-out property <[FilmstripItem]> filmstrip-items: [];
+    in-out property <int> selected-image-count: 0;
+
+    // Delete confirmation modal (hub + editor share one flow)
+    in-out property <bool> show-delete-confirm: false;
+    in-out property <int> delete-target-id: -1; // -1 == delete all selected
+
+    // Settings entry point
+    callback settings-entry-clicked();
 
     // Export Page (Batch Process) props
     in-out property <string> export-folder-path: "/DCIM/PixelRefine/Export";
@@ -62,6 +87,21 @@ export component PixelRefineMobileApp inherits Window {
     in-out property <bool> edit-denoising-enabled: false;
     in-out property <string> edit-denoising-value: "Unchanged";
 
+    // Settings screen props
+    in-out property <bool> settings-theme-dark: false;
+    in-out property <bool> settings-show-grid: false;
+    in-out property <int> settings-ram-queue: 2;
+    in-out property <int> settings-in-processing-queue: 2;
+    in-out property <string> settings-gpu-backend-label: "Detecting...";
+    in-out property <string> settings-cpu-backend-label: "Detecting...";
+    in-out property <int> settings-jpeg-quality: 95;
+    in-out property <int> settings-max-export-workers: 4;
+    in-out property <int> settings-stale-days: 3;
+    in-out property <string> settings-default-denoising: "Average";
+    in-out property <string> settings-default-alignment: "No Alignment";
+    in-out property <bool> settings-denoising-dropdown-open: false;
+    in-out property <bool> settings-alignment-dropdown-open: false;
+
     // Callbacks wired to Rust MobileState controller
     callback new-project-clicked();
     callback open-project-clicked(int);
@@ -75,7 +115,13 @@ export component PixelRefineMobileApp inherits Window {
     callback denoising-selected(string);
     callback alignment-selected(string);
     callback reference-image-selected(string);
+    callback image-delete-clicked(string);
+    callback image-long-press(string);
     callback bottom-tab-clicked(int);
+    callback compare-mode-changed(int);
+    callback compare-split-changed(float);
+    callback delete-batch-clicked(int); // -1 == delete all selected
+    callback delete-confirmed(int);
 
     // Export Page callbacks
     callback export-close-clicked();
@@ -89,16 +135,32 @@ export component PixelRefineMobileApp inherits Window {
     callback export-edit-algorithm-applied();
     callback export-start-process-clicked();
 
+    // Settings screen callbacks
+    callback settings-back-clicked();
+    callback settings-theme-toggled(bool);
+    callback settings-grid-toggled(bool);
+    callback settings-jpeg-quality-changed(int);
+    callback settings-worker-count-changed(int);
+    callback settings-ram-queue-changed(int);
+    callback settings-in-processing-queue-changed(int);
+    callback settings-stale-days-changed(int);
+    callback settings-default-denoising-changed(string);
+    callback settings-default-alignment-changed(string);
+
     if root.active-screen == 0: LoadingScreen {
+        x: 0px;
+        y: root.safe-top;
         width: parent.width;
-        height: parent.height;
+        height: parent.height - root.safe-top - root.safe-bottom;
         progress: root.loading-progress;
         status-label: root.loading-label;
     }
 
     if root.active-screen == 1: ProjectHubScreen {
+        x: 0px;
+        y: root.safe-top;
         width: parent.width;
-        height: parent.height;
+        height: parent.height - root.safe-top - root.safe-bottom;
         is-empty: root.hub-is-empty;
         selected-count: root.hub-selected-count;
         recent-projects: root.recent-projects;
@@ -108,15 +170,24 @@ export component PixelRefineMobileApp inherits Window {
         toggle-select(id) => { root.toggle-project-select(id); }
         delete-selected-clicked => { root.delete-selected-clicked(); }
         clear-selection-clicked => { root.clear-selection-clicked(); }
+        settings-entry-clicked => { root.settings-entry-clicked(); }
         back-clicked => { root.back-clicked(); }
         export-clicked => { root.export-clicked(); }
+        show-delete-confirm <=> root.show-delete-confirm;
+        delete-confirmed(id) => { root.delete-confirmed(id); }
     }
 
     if root.active-screen == 2: EditorScreen {
+        x: 0px;
+        y: root.safe-top;
         width: parent.width;
-        height: parent.height;
+        height: parent.height - root.safe-top - root.safe-bottom;
         batch-cards: root.editor-batches;
         preview-image: root.preview-image;
+        compare-image: root.compare-image;
+        compare-enabled: root.compare-enabled;
+        compare-mode: root.compare-mode;
+        compare-split: root.compare-split;
         has-images: root.editor-has-images;
         filename: root.active-filename;
         image-count-label: root.image-count-label;
@@ -124,11 +195,17 @@ export component PixelRefineMobileApp inherits Window {
         alignment-label: root.alignment-label;
         status-text: root.process-status-text;
         progress-percent: root.process-progress-percent;
+        is-processing: root.editor-is-processing;
+        is-loading-preview: root.is-loading-preview;
+        preview-load-percent: root.preview-load-percent;
+        preview-load-label: root.preview-load-label;
         active-bottom-tab <=> root.active-bottom-tab;
         open-dropdown <=> root.open-dropdown;
         image-options: root.image-options;
         denoising-options: root.denoising-options;
         alignment-options: root.alignment-options;
+        filmstrip-items: root.filmstrip-items;
+        selected-image-count: root.selected-image-count;
         new-project-clicked => { root.new-project-clicked(); }
         batch-clicked(id) => { root.open-project-clicked(id); }
         toggle-batch-select(id) => { root.toggle-project-select(id); }
@@ -138,13 +215,23 @@ export component PixelRefineMobileApp inherits Window {
         denoising-selected(id) => { root.denoising-selected(id); }
         alignment-selected(id) => { root.alignment-selected(id); }
         reference-image-selected(id) => { root.reference-image-selected(id); }
+        image-delete-clicked(id) => { root.image-delete-clicked(id); }
+        image-long-press(id) => { root.image-long-press(id); }
         add-images-clicked => { root.add-images-clicked(); }
         bottom-tab-clicked(idx) => { root.bottom-tab-clicked(idx); }
+        compare-mode-changed(m) => { root.compare-mode-changed(m); }
+        compare-split-changed(s) => { root.compare-split-changed(s); }
+        delete-batch-clicked(id) => { root.delete-batch-clicked(id); }
+        delete-confirmed(id) => { root.delete-confirmed(id); }
+        show-delete-confirm <=> root.show-delete-confirm;
+        delete-target-id <=> root.delete-target-id;
     }
 
     if root.active-screen == 3: ExportScreen {
+        x: 0px;
+        y: root.safe-top;
         width: parent.width;
-        height: parent.height;
+        height: parent.height - root.safe-top - root.safe-bottom;
         folder-path <=> root.export-folder-path;
         queue-items: root.export-queue-items;
         selected-count: root.export-selected-count;
@@ -172,5 +259,37 @@ export component PixelRefineMobileApp inherits Window {
         edit-algorithm-clicked => { root.export-edit-algorithm-clicked(); }
         edit-algorithm-applied => { root.export-edit-algorithm-applied(); }
         start-process-clicked => { root.export-start-process-clicked(); }
+    }
+
+    if root.active-screen == 4: SettingsScreen {
+        x: 0px;
+        y: root.safe-top;
+        width: parent.width;
+        height: parent.height - root.safe-top - root.safe-bottom;
+        theme-dark <=> root.settings-theme-dark;
+        show-grid <=> root.settings-show-grid;
+        jpeg-quality <=> root.settings-jpeg-quality;
+        max-export-workers <=> root.settings-max-export-workers;
+        ram-queue <=> root.settings-ram-queue;
+        in-processing-queue <=> root.settings-in-processing-queue;
+        gpu-backend-label: root.settings-gpu-backend-label;
+        cpu-backend-label: root.settings-cpu-backend-label;
+        stale-days <=> root.settings-stale-days;
+        default-denoising <=> root.settings-default-denoising;
+        default-alignment <=> root.settings-default-alignment;
+        denoising-options: root.denoising-options;
+        alignment-options: root.alignment-options;
+        denoising-dropdown-open <=> root.settings-denoising-dropdown-open;
+        alignment-dropdown-open <=> root.settings-alignment-dropdown-open;
+        back-clicked => { root.settings-back-clicked(); }
+        theme-toggled(v) => { root.settings-theme-toggled(v); }
+        grid-toggled(v) => { root.settings-grid-toggled(v); }
+        jpeg-quality-changed(v) => { root.settings-jpeg-quality-changed(v); }
+        worker-count-changed(v) => { root.settings-worker-count-changed(v); }
+        ram-queue-changed(v) => { root.settings-ram-queue-changed(v); }
+        in-processing-queue-changed(v) => { root.settings-in-processing-queue-changed(v); }
+        stale-days-changed(v) => { root.settings-stale-days-changed(v); }
+        default-denoising-changed(id) => { root.settings-default-denoising-changed(id); }
+        default-alignment-changed(id) => { root.settings-default-alignment-changed(id); }
     }
 }
